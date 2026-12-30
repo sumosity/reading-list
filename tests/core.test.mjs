@@ -172,3 +172,11 @@ test("バックアップから元に戻せる", () => {
   assert.deepEqual([c.readBackup(only).books.length, c.readBackup(only).searches, c.readBackup(only).color], [3, null, undefined]);
   for (const bad of ["", "文章", "{}", '{"books":[]}', '{"books":[{"title":""}]}', text.slice(0, -40)]) assert.equal(c.readBackup(bad), null, bad);
 });
+
+test("読みの分からない漢字の著者だけを、尋ねる相手にする", () => {
+  const ask = (...list) => c.findUnasked(list.map(book))?.author;
+  assert.equal(ask({ author: "漢字太郎" }), "漢字太郎");
+  assert.equal(ask({ author: "漢字太郎", asked: true }), undefined);
+  assert.equal(ask({ author: "漢字太郎" }, { author: "漢字 太郎", authorYomi: "カンジタロウ" }), undefined);
+  assert.equal(ask({ author: "あさの漢" }, { author: "Weir" }, { author: "" }), undefined);
+});

@@ -216,11 +216,16 @@ export function settle(lib, { title, author = "", auto = false }, own = [], fill
   return { title, author, maybe: [...new Set(same.map((w) => w.author.name))].slice(0, 3), cuts: known.length ? known.slice(0, 2) : cuts.slice(-2).map(([t, a]) => ({ title: t, author: a })) };
 }
 
-// 本データにない本でも、著者の読みだけは返す
-export function linkAuthor(lib, author) {
+// 本データにない本でも、著者の読みと、空白の前が同じ題名の本の読みは返す。「白夜行 完全版」→「ビャクヤコウ 完全版」
+export function linkReading(lib, { title, author }) {
   const name = sound(author);
-  const yomi = name && lib.authors.find((x) => x.keys[0] === name && x.yomi)?.yomi;
-  return yomi ? { authorYomi: yomi } : null;
+  const known = (name && lib.authors.find((x) => x.keys[0] === name && x.yomi)?.yomi) || "";
+  const [head, ...rest] = title.trim().split(/[\s\u3000]+/);
+  const word = rest.length && [...head].length >= 2 ? sound(head) : "";
+  const [same] = word ? lib.works.filter((w) => w.keys[0] === word && w.yomi).sort((a, b) => b.count - a.count) : [];
+  // 「白夜行編集部」のように、著者の名前も同じ言葉で始まることがある
+  const authorYomi = known || (same && author.startsWith(head) ? same.yomi + author.slice(head.length) : "");
+  return authorYomi || same ? { authorYomi, headYomi: same ? [same.yomi, ...rest].join(" ") : "" } : null;
 }
 
 // 本データにない本のジャンルを、分類番号と著者から付ける

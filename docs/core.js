@@ -88,6 +88,8 @@ export function makeBook(fields, now = Date.now()) {
     authorYomi: text(fields.authorYomi),
     // 読みを調べ終えたか
     looked: fields.looked === true,
+    // 著者の名前だけで、読みを尋ね終えたか
+    asked: fields.asked === true,
     // ジャンルを画面で直したか
     tagged: fields.tagged === true,
     // null はまだ調べていないこと、空の配列はジャンルなしを表す
@@ -164,6 +166,12 @@ function authorsOf(books) {
     if (key && !authors.get(key)?.yomi) authors.set(key, { name: authors.get(key)?.name ?? b.author, yomi: b.authorYomi });
   }
   return authors;
+}
+
+// 著者の読みがどの本からも分からず、まだ尋ねていない本
+export function findUnasked(books) {
+  const authors = authorsOf(books);
+  return books.find((b) => !b.asked && /\p{Script=Han}/u.test(b.author) && rowOf(b.author) === OTHER && !authors.get(normalize(b.author))?.yomi);
 }
 
 // groups は hits を見出しで分けたもの。タイトル順は五十音の行、著者順は著者を見出しにする

@@ -1,4 +1,4 @@
-import { GENRES, addSearch, arrange, choices, cleanAuthor, pickAuthor, findSame, findSearch, knownAuthor, loose, makeBook, normalize, packBackup, parseLines, readBackup, readSearches, sameBooks, searchPlans, searchUrl, selectBooks, sound, titleParts, withoutVolume } from "./core.js";
+import { GENRES, addSearch, arrange, choices, cleanAuthor, pickAuthor, findSame, findSearch, findUnasked, knownAuthor, loose, makeBook, normalize, packBackup, parseLines, readBackup, readSearches, sameBooks, searchPlans, searchUrl, selectBooks, sound, titleParts, withoutVolume } from "./core.js";
 
 const KEY = "reading-list";
 const BROKEN = `${KEY}.broken-`;
@@ -126,9 +126,8 @@ function askLibrary(job, value) {
 }
 
 // 登録した本を本データの本と結び付け、ジャンルと読みをそろえる。画面で直したジャンルは変えない
-const isLoose = (b) => !b.tagged;
 async function linkBooks() {
-  const asked = books.filter(isLoose).map(({ id, title, author }) => ({ id, title, author }));
+  const asked = books.map(({ id, title, author }) => ({ id, title, author }));
   if (!asked.length) return;
   const found = await askLibrary("link", asked);
   if (!found) return;
@@ -136,10 +135,10 @@ async function linkBooks() {
   asked.forEach((was, i) => {
     const hit = found[i];
     const now = books.find((b) => b.id === was.id);
-    if (!hit || !now || !isLoose(now) || now.title !== was.title || now.author !== was.author) return;
+    if (!hit || !now || now.title !== was.title || now.author !== was.author) return;
     // 英字の著者名は、日本語の名前に替える
     const author = hit.author && /^[\x20-\u024f]+$/.test(now.author) ? hit.author : now.author;
-    const next = { genres: hit.genres ?? now.genres, author, yomi: hit.yomi || now.yomi, authorYomi: hit.authorYomi || now.authorYomi, looked: now.looked || Boolean(hit.genres) };
+    const next = { genres: (!now.tagged && hit.genres) || now.genres, author, yomi: hit.yomi || now.yomi || hit.headYomi || "", authorYomi: hit.authorYomi || now.authorYomi, looked: now.looked || Boolean(hit.genres) };
     if (Object.keys(next).every((k) => String(next[k]) === String(now[k]))) return;
     Object.assign(now, next);
     changed = true;
@@ -324,7 +323,7 @@ function commitEdit() {
   if (title === book.title && author === book.author) return;
   // 前の題名と著者の読みは合わなくなるので、調べ直す
   // 著者を消したときは、調べ直して入れ直さない
-  updateBook(editing, { title, author, yomi: "", authorYomi: "", looked: Boolean(book.author && !author) });
+  updateBook(editing, { title, author, yomi: "", authorYomi: "", asked: false, looked: Boolean(book.author && !author) });
   linkBooks().then(drawGenres);
 }
 $("e-title").onchange = $("e-author").onchange = commitEdit;
@@ -383,7 +382,29 @@ $("e-delete").onclick = () => {
 // ---- 国立国会図書館サーチ ----
 
 const isBusy = (res) => res.status === 429 || res.status >= 500;
-async function askNdl(plan, signal) {
+// いつも1件ずつ、前の応答から1秒空けて尋ねる。裏で調べている分は、画面からの検索に譲る
+let line = Promise.resolve();
+let quiet = null;
+async function askNdl(plan, control, limit = 0) {
+  if (control !== quiet) quiet?.abort();
+  const before = line;
+  let leave;
+  line = new Promise((ok) => { leave = ok; });
+  await before;
+  if (control.signal.aborted) {
+    leave();
+    throw new Error("取りやめ");
+  }
+  const timer = limit && setTimeout(() => control.abort(), limit);
+  try {
+    return await fetchNdl(plan, control.signal);
+  } finally {
+    clearTimeout(timer);
+    setTimeout(leave, 1000);
+  }
+}
+
+async function fetchNdl(plan, signal) {
   let res;
   let failed = 0;
   // 混んでいるときは、間を延ばしながら尋ね直す。サーバーに一時保存された応答には、ブラウザーで読めないものがある。
@@ -403,16 +424,22 @@ async function askNdl(plan, signal) {
   const xml = new DOMParser().parseFromString(await res.text(), "text/xml");
   if (xml.querySelector("parsererror")) throw new Error("読み取れない応答");
   const get = (node, tag) => node.getElementsByTagNameNS("*", tag)[0]?.textContent.trim() ?? "";
-  return [...xml.getElementsByTagName("item")].map((item) => ({
-    title: [get(item, "title"), get(item, "volume")].filter(Boolean).join(" "),
-    author: pickAuthor(get(item, "creator"), get(item, "description").match(/責任表示：(.*?)<\/li>/)?.[1]),
-    issued: get(item, "issued"),
-    year: get(item, "issued").match(/\d{4}/)?.[0] ?? "",
-    yomi: get(item, "titleTranscription"),
-    authorYomi: cleanAuthor(get(item, "creatorTranscription")),
-    series: get(item, "seriesTitle"),
-    ndc: [...item.getElementsByTagNameNS("*", "subject")].find((s) => /NDC/.test(s.getAttribute("xsi:type")))?.textContent.trim() ?? "",
-  }));
+  return [...xml.getElementsByTagName("item")].map((item) => {
+    const [names, kana] = ["creator", "creatorTranscription"].map((tag) => [...item.getElementsByTagNameNS("*", tag)].map((node) => cleanAuthor(node.textContent)));
+    // 数が違うときは、どの名前の読みか分からない
+    const people = names.length === kana.length ? names.map((name, i) => [name, kana[i]]) : [];
+    return {
+      title: [get(item, "title"), get(item, "volume")].filter(Boolean).join(" "),
+      author: pickAuthor(get(item, "creator"), get(item, "description").match(/責任表示：(.*?)<\/li>/)?.[1]),
+      issued: get(item, "issued"),
+      year: get(item, "issued").match(/\d{4}/)?.[0] ?? "",
+      yomi: get(item, "titleTranscription"),
+      authorYomi: people[0]?.[1] ?? "",
+      people,
+      series: get(item, "seriesTitle"),
+      ndc: [...item.getElementsByTagNameNS("*", "subject")].find((s) => /NDC/.test(s.getAttribute("xsi:type")))?.textContent.trim() ?? "",
+    };
+  });
 }
 
 // ---- 登録 ----
@@ -498,12 +525,12 @@ $("s-new").onclick = async () => {
   $("s-cap").textContent = "検索中…";
   let failed = false;
   try {
-    const items = await askNdl({ author: want.author, from: `${new Date().getFullYear() - 1}-01` }, control.signal);
+    const items = await askNdl({ author: want.author, from: `${new Date().getFullYear() - 1}-01` }, control);
     const genres = await askLibrary("guess", items);
     const all = items.map((it, i) => ({ ...it, genres: genres?.[i] ?? null }));
     const { rest } = arrange(all, { author: want.author });
     const month = (it) => { const [y, m = 0] = it.issued.match(/\d+/g) ?? [0]; return y * 100 + Number(m); };
-    search.found = rest.filter((it) => !want.genre || it.genres?.includes(want.genre)).sort((a, b) => month(b) - month(a)).slice(0, 50);
+    search.found = rest.filter((it) => !want.genre || it.genres?.includes(want.genre)).sort((a, b) => month(b) - month(a)).slice(0, 50).map(({ people, ...it }) => it);
     search.foundAt = Date.now();
     saveSearches();
   } catch {
@@ -564,7 +591,7 @@ async function runSuggest() {
     // 似た題名が本データにあれば、入力どおりの題名と、その書き方違いだけを確かめる
     const isSpelling = (p, i) => !i || !want.author && sound(p.title) === sound(want.title);
     for (const plan of all.length ? plans.filter(isSpelling) : plans) {
-      const items = await askNdl(plan, control.signal);
+      const items = await askNdl(plan, control);
       const genres = await askLibrary("guess", items);
       if (suggest !== control) return;
       all.push(...items.map((it, i) => ({ ...it, genres: genres?.[i] ?? null })));
@@ -864,8 +891,7 @@ function lookUpRow(row, cuts = []) {
     for (const plan of [...cuts, ...searchPlans({ title: withoutVolume(title) })]) {
       if (row.turn !== turn) return;
       say("検索中…");
-      const timer = setTimeout(() => control.abort(), 60000);
-      const items = await askNdl({ ...plan, title: withoutVolume(plan.title) }, control.signal).finally(() => clearTimeout(timer));
+      const items = await askNdl({ ...plan, title: withoutVolume(plan.title) }, control, 60000);
       const genres = await askLibrary("guess", items);
       if (row.turn !== turn) return;
       const found = items.map((it, i) => ({ ...it, genres: genres?.[i] ?? null })).filter((it) => it.author);
@@ -883,8 +909,6 @@ function lookUpRow(row, cuts = []) {
       if (short.length === 1) return put(title, short);
       all.push(...found);
       if (arrange(all, { title }).enough) break;
-      // 続けて尋ねるときは、間を空ける
-      await sleep(1000);
     }
     if (row.turn !== turn) return;
     const { items } = arrange(all, { title });
@@ -989,12 +1013,19 @@ async function lookUpReadings() {
   for (;;) {
     await sleep(8000);
     if (document.hidden || navigator.onLine === false || suggest || editing || waiting) continue;
-    const book = books.find((b) => !b.looked);
+    const book = books.find((b) => !b.looked) ?? findUnasked(books);
     if (!book) continue;
-    const control = new AbortController();
-    const timer = setTimeout(() => control.abort(), 60000);
+    const control = quiet = new AbortController();
     try {
-      const items = await askNdl({ title: withoutVolume(book.title), author: book.author }, control.signal);
+      if (book.looked) {
+        // 本の書誌に読みがないときは、同じ著者のほかの本から取る
+        const items = await askNdl({ author: book.author }, control, 60000);
+        const [, authorYomi = ""] = items.flatMap((it) => it.people).find(([name, kana]) => kana && sound(name) === sound(book.author)) ?? [];
+        for (const b of books) if (normalize(b.author) === normalize(book.author)) Object.assign(b, { asked: true, authorYomi: b.authorYomi || authorYomi });
+        save();
+        continue;
+      }
+      const items = await askNdl({ title: withoutVolume(book.title), author: book.author }, control, 60000);
       const same = items.filter((it) => it.yomi && normalize(it.title.split(" : ")[0]) === normalize(book.title));
       const [only, other] = sameBooks(items, book.title);
       // 著者の読みとジャンルは、著者が同じか、著者を入れていない本で同じ題名の著者が1人だけのときに使う
@@ -1011,7 +1042,7 @@ async function lookUpReadings() {
       // 混雑や通信の不調が続かないよう、間を空ける
       await sleep(120000);
     } finally {
-      clearTimeout(timer);
+      quiet = null;
     }
   }
 }

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GENRES, addSearch, arrange, choices, formOf, makeBook, pickAuthor, sameBooks, selectBooks } from "../docs/core.js";
-import { findAuthors, guessGenres, linkBook, parseLibrary, searchLibrary, settle } from "../docs/library.js";
+import { findAuthors, guessGenres, linkBook, linkReading, parseLibrary, searchLibrary, settle } from "../docs/library.js";
 
 const lib = parseLibrary(readFileSync(new URL("books.txt", import.meta.url), "utf8"));
 const find = (want) => searchLibrary(lib, want).items.map((x) => `${x.title}/${x.author}`);
@@ -30,8 +30,8 @@ test("副題まで入れても、題名だけで登録された本を見つけ�
   assert.deepEqual(find({ title: "白夜行 雪のなかの二人" }), ["白夜行/東野圭吾"]);
   assert.deepEqual(linkBook(lib, { title: "白夜行 雪のなかの二人", author: "東野圭吾" }).genres, ["ミステリー", "日本の小説"]);
   assert.equal(linkBook(lib, { title: "白夜行 雪のなかの二人", author: "" }), null);
-  const near = arrange([{ title: "キッチン常夜灯 [2]", author: "", yomi: "", authorYomi: "", year: "" }, { title: "キッチン常夜灯", author: "", yomi: "", authorYomi: "", year: "" }], { title: "キッチン常夜灯 真夜中のクロックムッシュ" });
-  assert.equal(near.items[0].title, "キッチン常夜灯");
+  const near = arrange([{ title: "キッチン観覧車 [2]", author: "", yomi: "", authorYomi: "", year: "" }, { title: "キッチン観覧車", author: "", yomi: "", authorYomi: "", year: "" }], { title: "キッチン観覧車 日曜日のサンドイッチ" });
+  assert.equal(near.items[0].title, "キッチン観覧車");
 });
 
 test("著者とジャンルで探す。版の多い本を先にする", () => {
@@ -168,4 +168,12 @@ test("著者の表記揺れをそろえ、決められないときは候補を�
   assert.deepEqual(findAuthors(lib, "ひがし"), ["東野圭吾"]);
   assert.deepEqual(findAuthors(lib, "宮部", ["宮部みゆき", "宮部太郎"]).sort(), ["宮部みゆき", "宮部太郎"].sort());
   assert.deepEqual(findAuthors(lib, ""), []);
+});
+
+test("本データにない本は、題名の初めの部分から読みを取る", () => {
+  const yomi = (title) => linkReading(lib, { title, author: "" })?.headYomi;
+  assert.equal(yomi("白夜行 完全版"), "ビャクヤコウ 完全版");
+  assert.equal(linkReading(lib, { title: "白夜行 完全版", author: "白夜行編集部" }).authorYomi, "ビャクヤコウ編集部");
+  assert.equal(yomi("白夜行完全版"), undefined);
+  assert.equal(yomi("知らない本 完全版"), undefined);
 });

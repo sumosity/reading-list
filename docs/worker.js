@@ -1,4 +1,4 @@
-import { findAuthors, guessGenres, linkAuthor, linkBook, parseLibrary, searchLibrary, settle } from "./library.js";
+import { findAuthors, guessGenres, linkReading, linkBook, parseLibrary, searchLibrary, settle } from "./library.js";
 
 // 取り込めなかったときは、次に使うときに取り直す
 let library = null;
@@ -15,7 +15,7 @@ function ready() {
 
 const JOBS = {
   search: searchLibrary,
-  link: (lib, books) => books.map((b) => linkBook(lib, b) ?? linkAuthor(lib, b.author)),
+  link: (lib, books) => books.map((b) => linkBook(lib, b) ?? linkReading(lib, b)),
   authors: (lib, { name, own }) => findAuthors(lib, name, own),
   settle: (lib, { items, own }) => items.map((it) => settle(lib, it, own, it.fill)),
   guess: (lib, books) => books.map((b) => guessGenres(lib, b)),
