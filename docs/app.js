@@ -596,9 +596,9 @@ $("b-back").onclick = () => {
 $("bulk").onsubmit = (e) => {
   e.preventDefault();
   if (rows) {
-    const items = rows.filter((r) => r.on).map((r) => ({ ...r.item, bought: $("b-bought").checked }));
+    const items = rows.filter((r) => r.on).map((r) => ({ ...r.item, bought: $("b-as").value !== "wanted", read: $("b-as").value === "read" }));
     $("b-text").value = "";
-    $("b-bought").checked = false;
+    $("b-as").value = "wanted";
     showBulk(false);
     show("list");
     toast(`${items.length}冊を登録しました`, addBooks(items));

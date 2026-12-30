@@ -68,7 +68,13 @@
   <form id="bulk" hidden>
     <textarea id="b-text" rows="10" placeholder="1行に1冊" aria-label="1行に1冊"></textarea>
     <ul id="b-list" hidden></ul>
-    <label class="tick"><input id="b-bought" type="checkbox">買った</label>
+    <label class="as">すべて
+      <select id="b-as">
+        <option value="wanted">ほしい本</option>
+        <option value="waiting">積読（買った）</option>
+        <option value="read">読了（買って読んだ）</option>
+      </select>
+      として登録</label>
     <div class="row">
       <button id="b-back" class="link" type="button">戻る</button>
       <button id="b-next" class="btn" type="submit">次へ</button>

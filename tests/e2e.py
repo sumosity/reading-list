@@ -110,9 +110,12 @@ def main():
         page.locator("#b-next").click()
         expect(page.locator("#b-next")).to_have_text("12冊を登録")
         shot("bulk")
-        page.locator("#b-bought").check()
+        page.locator("#b-as").select_option("waiting")
+        fits()
+        shot("bulk")
         page.locator("#b-next").click()
         assert page.locator("#list .check[aria-label^=買った][aria-pressed=true]").count() == 12
+        assert page.locator("#list .check[aria-label^=読んだ][aria-pressed=true]").count() == 0
         for name in ("告白", "三体"):
             page.get_by_role("button", name=f"買った：{name}").click()
         assert titles()[:3] == ["告白", "三体", "100万回生きたねこ"], titles()
