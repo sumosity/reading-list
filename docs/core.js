@@ -224,6 +224,12 @@ export function findSame(books, { title, author }) {
   });
 }
 
+// 登録した本に同じ著者がいれば、その書き方にそろえる
+export function knownAuthor(books, author = "") {
+  const word = sound(author);
+  return (word && books.find((b) => sound(b.author) === word)?.author) || author;
+}
+
 // メモ帳の文章を1行1冊として読む。「題名 / 著者 / メモ」の区切りにも対応する
 export function parseLines(text) {
   const result = [];

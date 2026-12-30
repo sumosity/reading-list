@@ -66,18 +66,26 @@
   <ul id="h-list" aria-label="検索の履歴"></ul>
 
   <form id="bulk" hidden>
-    <textarea id="b-text" rows="10" placeholder="1行に1冊" aria-label="1行に1冊"></textarea>
-    <ul id="b-list" hidden></ul>
+    <div class="row">
+      <button id="b-paste" class="link" type="button">文章を貼り付け</button>
+      <button id="b-clear" class="link" type="button">すべて消す</button>
+    </div>
+    <div id="b-memo" hidden>
+      <textarea id="b-text" rows="8" placeholder="1行に1冊&#10;例：告白　湊かなえ" aria-label="1行に1冊"></textarea>
+      <button id="b-read" class="btn" type="button">読み取る</button>
+    </div>
     <label class="as">すべて
       <select id="b-as">
+        <option value="mixed" hidden>選択</option>
         <option value="wanted">ほしい本</option>
         <option value="waiting">積読</option>
         <option value="read">読了</option>
       </select>
-      として登録</label>
+      にする</label>
+    <ul id="b-list"></ul>
     <div class="row">
       <button id="b-back" class="link" type="button">戻る</button>
-      <button id="b-next" class="btn" type="submit">次へ</button>
+      <button id="b-next" class="btn" type="submit">登録</button>
     </div>
   </form>
 </main>

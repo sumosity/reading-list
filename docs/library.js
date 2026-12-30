@@ -104,6 +104,80 @@ export function linkBook(lib, { title, author }) {
   return hit ? toItem(lib, hit) : null;
 }
 
+// ---- まとめて登録の1行を読み解く ----
+
+const nearest = (word, keys) => score(word, [...word], keys);
+
+// 名前に近い著者。own は登録した本の著者で、同じ近さなら先に出す
+export function findAuthors(lib, name, own = [], limit = 4) {
+  const word = sound(name);
+  if (!word) return [];
+  const found = new Map();
+  for (const n of own) found.set(sound(n), { name: n, near: nearest(word, [sound(n)]), size: Infinity });
+  for (const x of lib.authors) {
+    const near = nearest(word, x.keys);
+    const old = found.get(x.keys[0]);
+    if (old) old.near = Math.max(old.near, near);
+    else if (near >= NEAR) found.set(x.keys[0], { name: x.name, near, size: x.works.length });
+  }
+  return [...found.values()].filter((x) => x.near >= NEAR).sort((a, b) => b.near - a.near || b.size - a.size).slice(0, limit).map((x) => x.name);
+}
+
+// 同じ人の名前を1つの書き方にそろえる。知らない名前なら null を返す
+function sameAuthor(lib, name, own) {
+  const word = sound(name);
+  if (!word) return null;
+  const mine = own.find((n) => sound(n) === word);
+  if (mine) return mine;
+  const exact = lib.authors.find((x) => x.keys[0] === word);
+  if (exact) return exact.name;
+  // 読みや英字の名前は、当てはまる人が1人のときだけ使う
+  const byKana = lib.authors.filter((x) => x.keys.includes(word));
+  return byKana.length === 1 ? own.find((n) => sound(n) === byKana[0].keys[0]) ?? byKana[0].name : null;
+}
+
+// 1行を題名と著者に分ける分け方をすべて返す
+function splits(line) {
+  const pairs = [];
+  const both = (a, b) => {
+    const [x, y] = [a, b].map((s) => s.trim());
+    if (x && y) pairs.push([x, y], [y, x]);
+  };
+  const quoted = line.match(/^(.*?)[『「](.+)[』」](.*)$/);
+  if (quoted && !(quoted[1].trim() && quoted[3].trim())) both(quoted[2], quoted[1] || quoted[3]);
+  const closed = line.match(/^(.+?)[\s\u3000]*[(（【[〔](.+?)[)）】\]〕]$/);
+  if (closed) both(closed[1], closed[2]);
+  for (const m of line.matchAll(/[\s\u3000]*[/／|｜,，、:：][\s\u3000]*|[\s\u3000]+[-–—―][\s\u3000]+|[\s\u3000]+/g)) both(line.slice(0, m.index), line.slice(m.index + m[0].length));
+  return pairs.map(([title, author]) => [title, author.replace(/[\s\u3000]*(?:著|作|さん|先生)$/, "")]);
+}
+
+// 人の名前らしくない言葉。題名の一部を著者と取り違えないために使う
+const PHRASE = /\d|の[\u4e00-\u9fffァ-ヶ]/;
+
+// 題名と著者の順番や区切り方が違っていても、本データと登録した本の著者から正しく分ける。maybe は著者の候補、cuts は分け方の候補
+// fill が false なら、空の著者を埋めない
+export function settle(lib, { title, author = "" }, own = [], fill = true) {
+  const pairs = author ? [[title, author], [author, title]] : splits(title);
+  const link = (t, a) => linkBook(lib, { title: t, author: a });
+  for (const [t, a] of pairs) {
+    const hit = link(t, a);
+    if (hit) return { title: t, author: sameAuthor(lib, hit.author, own) ?? hit.author, maybe: [] };
+  }
+  if (!author) {
+    const only = fill && link(title, "");
+    if (only) return { title, author: sameAuthor(lib, only.author, own) ?? only.author, maybe: [] };
+  }
+  for (const [t, a] of pairs) {
+    const name = (author || !PHRASE.test(a)) && sameAuthor(lib, a, own);
+    if (name) return { title: t, author: name, maybe: [] };
+  }
+  if (author) return { title, author, maybe: findAuthors(lib, author, own, 3) };
+  const word = sound(withoutVolume(title));
+  const same = lib.works.filter((w) => word && w.keys[0] === word).sort((a, b) => b.count - a.count);
+  const cuts = pairs.filter(([, a]) => !PHRASE.test(a) && !/[!?をがへ『「（(]/.test(a) && [...a].length >= 3 && [...a].length <= 12);
+  return { title, author, maybe: [...new Set(same.map((w) => w.author.name))].slice(0, 3), cuts: cuts.slice(-2).map(([t, a]) => ({ title: t, author: a })) };
+}
+
 // 本データにない本でも、著者の読みだけは返す
 export function linkAuthor(lib, author) {
   const name = sound(author);

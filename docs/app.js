@@ -1,4 +1,4 @@
-import { GENRES, addSearch, arrange, choices, cleanAuthor, pickAuthor, findSame, findSearch, makeBook, normalize, packBackup, parseLines, readBackup, readSearches, searchPlans, searchUrl, selectBooks, withoutVolume } from "./core.js";
+import { GENRES, addSearch, arrange, choices, cleanAuthor, pickAuthor, findSame, findSearch, knownAuthor, makeBook, normalize, packBackup, parseLines, readBackup, readSearches, searchPlans, searchUrl, selectBooks, withoutVolume } from "./core.js";
 
 const KEY = "reading-list";
 const BROKEN = `${KEY}.broken-`;
@@ -64,7 +64,7 @@ function save() {
 function addBooks(items) {
   const now = Date.now();
   // 先頭の本が「新しい順」で上に来るようにする
-  const added = items.map((it, i) => makeBook({ ...it, createdAt: now - i }, now));
+  const added = items.map((it, i) => makeBook({ ...it, author: knownAuthor(books, it.author), createdAt: now - i }, now));
   books.push(...added);
   save();
   linkBooks();
@@ -577,64 +577,207 @@ $("a-save").onclick = () => {
 
 // ---- まとめて登録 ----
 
-let rows = null;
+const DRAFT = `${KEY}.draft`;
+const AS = [["wanted", "ほしい本"], ["waiting", "積読"], ["read", "読了"]];
+// 書きかけの行。アプリを閉じても残す
+let rows = [];
+
+const isFilled = (row) => Boolean(row.title.trim() || row.author.trim());
+
+function saveDraft() {
+  try {
+    const kept = rows.filter(isFilled).map(({ title, author, memo, as }) => ({ title, author, memo, as }));
+    if (kept.length) localStorage.setItem(DRAFT, JSON.stringify(kept));
+    else localStorage.removeItem(DRAFT);
+  } catch { /* 書きかけは残らなくても、登録はできる */ }
+}
 
 function showBulk(on) {
-  rows = null;
   $("bulk").hidden = !on;
   $("add-form").hidden = on;
   $("h-list").classList.toggle("off", on);
-  drawBulk();
+  $("b-memo").hidden = true;
   // 戻ったときは、残っている入力で探し直す
-  if (on) clearSuggest();
-  else runSuggest();
+  if (on) {
+    clearSuggest();
+    drawBulk();
+  } else runSuggest();
 }
 
+// 登録した本と、ほかの行にある著者
+function ownAuthors(but) {
+  return [...new Set([...books, ...rows.filter((r) => r !== but && r.settled)].map((b) => b.author.trim()).filter(Boolean))];
+}
+
+// 冊数・重なり・最後の空の行をそろえる
 function drawBulk() {
-  $("b-text").hidden = Boolean(rows);
-  $("b-list").hidden = !rows;
-  const n = rows?.filter((r) => r.on).length;
-  $("b-next").textContent = rows ? `${n}冊を登録` : "次へ";
-  $("b-next").disabled = n === 0;
+  if (!rows.length || isFilled(rows.at(-1))) {
+    const as = $("b-as").value === "mixed" ? rows.at(-1)?.as : $("b-as").value;
+    addRow({ as });
+  }
+  const seen = [];
+  for (const row of rows) {
+    const item = { title: row.title.trim(), author: row.author.trim() };
+    const text = !item.title ? "" : findSame(books, item) ? "登録済み" : findSame(seen, item) ? "同じ本があります" : "";
+    row.skip = !item.title || Boolean(text);
+    row.view.note.textContent = text;
+    row.view.as.value = row.as;
+    row.view.remove.hidden = !isFilled(row);
+    if (item.title) seen.push(item);
+  }
+  const filled = rows.filter(isFilled);
+  if (filled.length) $("b-as").value = filled.every((r) => r.as === filled[0].as) ? filled[0].as : "mixed";
+  const n = rows.filter((r) => !r.skip).length;
+  $("b-next").textContent = n ? `${n}冊を登録` : "登録";
+  $("b-next").disabled = !n;
+  $("b-clear").hidden = !filled.length;
+  saveDraft();
+}
+
+function addRow({ title = "", author = "", memo = "", as = "wanted" }) {
+  const row = { title, author, memo, as, settled: false, turn: 0 };
+  const input = (key, label) => el("input", {
+    type: "text", value: row[key], placeholder: label, autocomplete: "off", enterKeyHint: "next", ariaLabel: label,
+    oninput: (e) => {
+      row[key] = e.target.value;
+      row.settled = false;
+      drawBulk();
+      hint(row, key);
+    },
+    onchange: () => settleRows([row], key === "title"),
+    onkeydown: (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault();
+      (key === "title" ? row.view.author : rows[rows.indexOf(row) + 1]?.view.title)?.focus();
+    },
+  });
+  const view = row.view = {
+    title: input("title", "タイトル"), author: input("author", "著者（任意）"), note: el("small"), hints: el("div", { className: "hints" }),
+    as: el("select", { ariaLabel: "状態", onchange: (e) => {
+      row.as = e.target.value;
+      drawBulk();
+    } }, ...AS.map(([value, label]) => new Option(label, value))),
+  };
+  const remove = el("button", { className: "star", type: "button", textContent: "×", ariaLabel: "この行を消す", onclick: () => {
+    row.turn++;
+    rows = rows.filter((r) => r !== row);
+    view.li.remove();
+    drawBulk();
+  } });
+  view.remove = remove;
+  view.li = el("li", { className: "entry" }, el("div", {}, view.title, remove), el("div", {}, view.author, view.as), view.hints, view.note);
+  rows.push(row);
+  $("b-list").append(view.li);
+  return row;
+}
+
+function putRow(row, { title = row.title, author = row.author }) {
+  row.turn++;
+  Object.assign(row, { title, author, settled: true });
+  row.view.title.value = title;
+  row.view.author.value = author;
+}
+
+function drawHints(row, items) {
+  row.view.hints.replaceChildren(...items.map((item) => el("button", {
+    type: "button",
+    // 押しても入力欄から離れたことにしない
+    onmousedown: (e) => e.preventDefault(),
+    onclick: () => {
+      putRow(row, item);
+      drawHints(row, []);
+      drawBulk();
+    },
+  }, item.title ? name(item) : item.author)));
+}
+
+// 入力の途中で、題名か著者の候補を出す
+async function hint(row, key) {
+  const turn = ++row.turn;
+  await sleep(250);
+  if (row.turn !== turn) return;
+  const word = row[key].trim();
+  let items = [];
+  if (key === "author" && word) items = (await askLibrary("authors", { name: word, own: ownAuthors(row) }) ?? []).map((author) => ({ author }));
+  if (key === "title" && [...word].length > 1) items = (await askLibrary("search", { title: word, author: row.author.trim() }))?.items.slice(0, 4).map(({ title, author }) => ({ title, author })) ?? [];
+  if (row.turn === turn) drawHints(row, items);
+}
+
+// 題名と著者を分け、著者の書き方をそろえる。決められないときは候補を出す
+async function settleRows(list, fill = true) {
+  const asked = list.filter((r) => r.title.trim());
+  if (!asked.length) return;
+  const turns = asked.map((r) => ++r.turn);
+  const found = await askLibrary("settle", { items: asked.map((r) => ({ title: r.title.trim(), author: r.author.trim() })), own: ownAuthors(asked.length === 1 ? asked[0] : null), fill });
+  asked.forEach((row, i) => {
+    if (row.turn !== turns[i]) return;
+    row.settled = true;
+    if (!found) return;
+    putRow(row, found[i]);
+    drawHints(row, [...found[i].maybe.filter((author) => author !== row.author).map((author) => ({ author })), ...(found[i].cuts ?? [])]);
+  });
+  drawBulk();
+}
+
+function setRows(items) {
+  for (const row of rows) {
+    row.turn++;
+    row.view.li.remove();
+  }
+  rows = [];
+  for (const it of items) addRow(it);
 }
 
 $("to-bulk").onclick = () => showBulk(true);
-$("b-back").onclick = () => {
-  if (!rows) {
-    showBulk(false);
-    return;
-  }
-  rows = null;
-  drawBulk();
+$("b-back").onclick = () => showBulk(false);
+$("b-paste").onclick = () => {
+  $("b-memo").hidden = !$("b-memo").hidden;
+  if (!$("b-memo").hidden) $("b-text").focus();
 };
-$("bulk").onsubmit = (e) => {
-  e.preventDefault();
-  if (rows) {
-    const items = rows.filter((r) => r.on).map((r) => ({ ...r.item, bought: $("b-as").value !== "wanted", read: $("b-as").value === "read" }));
-    $("b-text").value = "";
-    $("b-as").value = "wanted";
-    showBulk(false);
-    show("list");
-    toast(`${items.length}冊を登録しました`, addBooks(items));
-    return;
-  }
-  const seen = [];
-  const read = parseLines($("b-text").value).map((item) => {
-    const on = !findSame(books, item) && !findSame(seen, item);
-    seen.push(item);
-    return { item, on };
+$("b-read").onclick = () => {
+  const items = parseLines($("b-text").value);
+  if (!items.length) return;
+  const as = $("b-as").value === "mixed" ? "wanted" : $("b-as").value;
+  const kept = rows.filter(isFilled);
+  setRows([...kept, ...items.map((it) => ({ ...it, as }))]);
+  $("b-text").value = "";
+  $("b-memo").hidden = true;
+  drawBulk();
+  settleRows(rows.slice(kept.length));
+};
+$("b-clear").onclick = () => {
+  const before = rows.filter(isFilled);
+  setRows([]);
+  drawBulk();
+  toast("消しました", () => {
+    setRows([...before, ...rows.filter(isFilled)]);
+    drawBulk();
   });
-  if (!read.length) return;
-  rows = read;
-  $("b-list").replaceChildren(...rows.map((row) => {
-    const box = el("input", { type: "checkbox", checked: row.on, onchange: () => {
-      row.on = box.checked;
-      drawBulk();
-    } });
-    return el("li", {}, el("label", {}, box, name(row.item)));
-  }));
+};
+$("b-as").onchange = () => {
+  for (const row of rows) row.as = $("b-as").value;
   drawBulk();
 };
+$("bulk").onsubmit = async (e) => {
+  e.preventDefault();
+  $("b-next").disabled = true;
+  await settleRows(rows.filter((r) => !r.settled), false);
+  drawBulk();
+  const items = rows.filter((r) => !r.skip).map((r) => ({ title: r.title.trim(), author: r.author.trim(), memo: r.memo, bought: r.as !== "wanted", read: r.as === "read" }));
+  if (!items.length) return;
+  setRows([]);
+  $("b-as").value = "wanted";
+  drawBulk();
+  showBulk(false);
+  show("list");
+  toast(`${items.length}冊を登録しました`, addBooks(items));
+};
+
+try {
+  const kept = JSON.parse(localStorage.getItem(DRAFT));
+  const text = (v) => (typeof v === "string" ? v : "");
+  if (Array.isArray(kept)) setRows(kept.filter(Boolean).map((r) => ({ title: text(r.title), author: text(r.author), memo: text(r.memo), as: AS.some(([v]) => v === r.as) ? r.as : "wanted" })));
+} catch { /* 読めないときは空から始める */ }
 
 // ---- 読み ----
 

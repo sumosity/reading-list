@@ -106,15 +106,20 @@ def main():
         # まとめて登録
         tab("登録")
         page.locator("#to-bulk").click()
-        page.locator("#b-text").fill("・告白 / 湊かなえ\n・三体\n・三体\n1. 100万回生きたねこ\n" + "\n".join(f"見本の本{i}" for i in range(9)))
-        page.locator("#b-next").click()
+        page.locator("#b-paste").click()
+        page.locator("#b-text").fill("・湊かなえ『告白』\n・三体\n・三体\n1. 100万回生きたねこ\n" + "\n".join(f"見本の本{i}" for i in range(9)))
+        page.locator("#b-read").click()
         expect(page.locator("#b-next")).to_have_text("12冊を登録")
+        entry = page.locator("#b-list .entry")
+        expect(entry.nth(0).get_by_label("著者")).to_have_value("湊かなえ")
+        expect(entry.nth(0).get_by_label("タイトル")).to_have_value("告白")
+        expect(entry.nth(2)).to_contain_text("同じ本があります")
         shot("bulk")
         page.locator("#b-as").select_option("waiting")
         fits()
         shot("bulk")
         page.locator("#b-next").click()
-        assert page.locator("#list .check[aria-label^=購入済][aria-pressed=true]").count() == 12
+        expect(page.locator("#list .check[aria-label^=購入済][aria-pressed=true]")).to_have_count(12)
         assert page.locator("#list .check[aria-label^=読了][aria-pressed=true]").count() == 0
         for name in ("告白", "三体"):
             page.get_by_role("button", name=f"購入済：{name}").click()
@@ -175,6 +180,44 @@ def main():
         page.locator("#b-back").click()
         expect(page.locator("#s-list li")).to_have_count(1)
         page.locator("#a-title").fill("")
+
+        # まとめて登録で、1冊ずつ候補と状態を選んで入れる。書きかけは開き直しても残る
+        page.locator("#to-bulk").click()
+        first_title, first_author = entry.nth(0).get_by_label("タイトル"), entry.nth(0).get_by_label("著者")
+        first_title.fill("びゃくや")
+        entry.nth(0).locator(".hints button", has_text="白夜行").click()
+        expect(first_title).to_have_value("白夜行")
+        expect(first_author).to_have_value("東野圭吾")
+        entry.nth(0).get_by_label("状態").select_option("read")
+        entry.nth(1).get_by_label("タイトル").fill("名もない本")
+        entry.nth(1).get_by_label("タイトル").press("Enter")
+        entry.nth(1).get_by_label("著者").fill("東野圭悟")
+        entry.nth(1).get_by_label("著者").press("Enter")
+        entry.nth(1).locator(".hints button", has_text="東野圭吾").click()
+        expect(entry.nth(1).get_by_label("著者")).to_have_value("東野圭吾")
+        entry.nth(1).get_by_label("状態").select_option("wanted")
+        expect(page.locator("#b-as")).to_have_value("mixed")
+        entry.nth(2).get_by_label("タイトル").fill("三体")
+        expect(entry.nth(2)).to_contain_text("登録済み")
+        expect(page.locator("#b-next")).to_have_text("2冊を登録")
+        fits()
+        shot("bulk-rows")
+        page.reload()
+        tab("登録")
+        page.locator("#to-bulk").click()
+        expect(entry).to_have_count(4)
+        expect(first_title).to_have_value("白夜行")
+        page.locator("#b-clear").click()
+        expect(entry).to_have_count(1)
+        page.locator("#toast-undo").click()
+        expect(entry).to_have_count(4)
+        page.locator("#b-next").click()
+        expect(page.locator("#toast")).to_contain_text("2冊を登録しました")
+        added = page.evaluate("JSON.parse(localStorage['reading-list']).books.slice(-2).map(b => [b.title, b.author, b.bought, b.read])")
+        assert added == [["白夜行", "東野圭吾", True, True], ["名もない本", "東野圭吾", False, False]], added
+        page.locator("#toast-undo").click()
+        assert page.evaluate("localStorage['reading-list.draft'] ?? null") is None
+        tab("登録")
 
         # 誤字のときは、分けて探し直す
         typo = "白夜光" if LIVE else "火事車"

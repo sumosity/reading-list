@@ -1,4 +1,4 @@
-import { guessGenres, linkAuthor, linkBook, parseLibrary, searchLibrary } from "./library.js";
+import { findAuthors, guessGenres, linkAuthor, linkBook, parseLibrary, searchLibrary, settle } from "./library.js";
 
 const ready = fetch("data/books.txt").then(async (res) => {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -9,6 +9,8 @@ ready.catch(() => {});
 const JOBS = {
   search: searchLibrary,
   link: (lib, books) => books.map((b) => linkBook(lib, b) ?? linkAuthor(lib, b.author)),
+  authors: (lib, { name, own }) => findAuthors(lib, name, own),
+  settle: (lib, { items, own, fill }) => items.map((it) => settle(lib, it, own, fill)),
   guess: (lib, books) => books.map((b) => guessGenres(lib, b)),
 };
 
