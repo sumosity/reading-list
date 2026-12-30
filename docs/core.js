@@ -224,10 +224,10 @@ export function arrange(items, { title = "", author = "" }) {
     if (japanese.test(title + author) && !japanese.test(it.title)) continue;
     const t = title ? closeness(title, [it.title, it.yomi]) : null;
     const a = author ? closeness(author, [it.author, it.authorYomi]) : null;
-    const extra = title ? Math.abs(loose(it.title).length - loose(title).length) : 0;
+    const extra = title ? Math.min(...[it.title, it.yomi].map((n) => Math.abs(loose(n).length - loose(title).length))) : 0;
     rows.push({ it, main: t ?? a ?? 0, sub: t === null ? 0 : a ?? 0, extra });
   }
-  rows.sort((x, y) => y.main - x.main || y.sub - x.sub || x.extra - y.extra || y.it.year.localeCompare(x.it.year));
+  rows.sort((x, y) => y.main - x.main || y.sub - x.sub || x.extra - y.extra || (title ? x.it.title.length - y.it.title.length : 0) || y.it.year.localeCompare(x.it.year));
   const near = rows.filter((r) => r.main >= NEAR);
   const best = near[0]?.main ?? 0;
   // 英語で探して日本語の題名が見つかったときは近さを測れないので、見つかったもので足りるとする

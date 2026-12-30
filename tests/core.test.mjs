@@ -100,6 +100,11 @@ test("候補は近い順に並べ、関係の薄い本を除く", () => {
   assert.ok(r.found && r.enough);
 });
 
+test("同じくらい近ければ、短い題名を先にする", () => {
+  const r = c.arrange([it("告白 1", "湊かなえ", "コクハク"), it("告白", "湊かなえ", "コクハク")], { title: "こくはく" });
+  assert.deepEqual(titles(r), ["告白", "告白 1"]);
+});
+
 test("誤字のある題名でも候補に出す", () => {
   const near = (title, want) => c.arrange([it("別の本"), it(title)], { title: want });
   for (const [title, want] of [["白夜行", "白夜光"], ["世界の中心で、愛をさけぶ", "世界の中心で愛を叫ぶ"], ["容疑者Xの献身", "容疑者エックスの献身"]]) {
