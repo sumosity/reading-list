@@ -95,7 +95,7 @@ test("一覧をジャンルと著者で絞り込む", () => {
   assert.deepEqual(show({ genre: "ミステリー" }), ["白夜行", "告白"]);
   assert.deepEqual(show({ genre: "ミステリー", author: "湊かなえ" }), ["告白"]);
   assert.deepEqual(show({ query: "みすてりー ひがしの" }), ["白夜行"]);
-  assert.deepEqual(choices(books), { genres: ["ミステリー", "日本の小説"], authors: ["東野圭吾", "湊かなえ"] });
+  assert.deepEqual(choices(books), { genres: ["ミステリー", "日本の小説"], authors: [{ name: "は行", items: ["東野圭吾"] }, { name: "ま行", items: ["湊かなえ"] }] });
 });
 
 test("ジャンルのない前の形の記録も読める", () => {

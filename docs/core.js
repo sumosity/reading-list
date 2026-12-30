@@ -122,23 +122,64 @@ const STATES = {
   read: (b) => b.read,
 };
 
+const ROWS = [["あ行", "ァ-オ"], ["か行", "カ-ゴヵヶ"], ["さ行", "サ-ゾ"], ["た行", "タ-ド"], ["な行", "ナ-ノ"], ["は行", "ハ-ポ"], ["ま行", "マ-モ"], ["や行", "ャ-ヨ"], ["ら行", "ラ-ロ"], ["わ行", "ヮ-ン"], ["あ行", "ヴ"]]
+  .map(([name, kana]) => [name, new RegExp(`^[${kana}]`)]);
+const OTHER = "その他";
+
+// 読みの最初の字から、五十音のどの行かを決める。かなで始まらなければ「その他」
+export function rowOf(reading) {
+  const text = normalize(reading);
+  return ROWS.find(([, first]) => first.test(text))?.[0] ?? OTHER;
+}
+
+const ja = new Intl.Collator("ja", { numeric: true });
+
+// 五十音順。「その他」は最後に置く
+function byReading(a, b) {
+  return (rowOf(a) === OTHER) - (rowOf(b) === OTHER) || ja.compare(normalize(a), normalize(b));
+}
+
+// 続けて並ぶ同じ見出しのものを、1つにまとめる
+function group(list, nameOf) {
+  const groups = [];
+  for (const item of list) {
+    const name = nameOf(item);
+    if (groups.at(-1)?.name !== name) groups.push({ name, items: [] });
+    groups.at(-1).items.push(item);
+  }
+  return groups;
+}
+
+// 著者ごとの名前と読み。読みの分からない本には、同じ著者の別の本の読みを使う
+function authorsOf(books) {
+  const authors = new Map();
+  for (const b of books) {
+    const key = normalize(b.author);
+    if (key && !authors.get(key)?.yomi) authors.set(key, { name: authors.get(key)?.name ?? b.author, yomi: b.authorYomi });
+  }
+  return authors;
+}
+
+// groups は hits を見出しで分けたもの。タイトル順は五十音の行、著者順は著者を見出しにする
 // hits は探した言葉を含む本、maybe は誤字とみなせば当てはまる本
 export function selectBooks(books, { query = "", state = "all", sort = "new", genre = "", author: writer = "" } = {}) {
-  const ja = new Intl.Collator("ja", { numeric: true });
+  const authors = authorsOf(books);
   const title = (b) => b.yomi || b.title;
-  const author = (b) => b.authorYomi || b.author;
+  const author = (b) => authors.get(normalize(b.author));
+  const reading = (b) => author(b)?.yomi || b.author;
   const order = {
     new: (a, b) => b.createdAt - a.createdAt,
-    title: (a, b) => ja.compare(title(a), title(b)),
+    title: (a, b) => byReading(title(a), title(b)),
     // 著者のない本は最後に置く
-    author: (a, b) => !a.author - !b.author || ja.compare(author(a), author(b)) || ja.compare(title(a), title(b)),
+    author: (a, b) => !author(a) - !author(b) || byReading(reading(a), reading(b)) || ja.compare(normalize(a.author), normalize(b.author)) || byReading(title(a), title(b)),
   };
   const pool = books
     .filter(STATES[state] ?? STATES.all)
     .filter((b) => (!genre || b.genres?.includes(genre)) && (!writer || normalize(b.author) === normalize(writer)))
     .sort(order[sort] ?? order.new);
+  const head = { title: (b) => rowOf(title(b)), author: (b) => author(b)?.name ?? "著者なし" }[sort] ?? (() => "");
   const terms = String(query).normalize("NFKC").split(/\s+/).filter((t) => loose(t));
-  if (!terms.length) return { hits: pool, maybe: [] };
+  if (!terms.length) return { hits: pool, maybe: [], groups: group(pool, head) };
   const hits = [];
   const maybe = [];
   for (const b of pool) {
@@ -148,20 +189,15 @@ export function selectBooks(books, { query = "", state = "all", sort = "new", ge
     if (terms.every(has)) hits.push(b);
     else if (terms.every((t) => has(t) || near(t))) maybe.push(b);
   }
-  return { hits, maybe };
+  return { hits, maybe, groups: group(hits, head) };
 }
 
-// 一覧の絞り込みに出すジャンルと著者。著者は読みの順に並べる
+// 一覧の絞り込みに出すジャンルと著者。著者は読みの順に並べ、五十音の行で分ける
 export function choices(books) {
-  const authors = new Map();
-  for (const b of books) {
-    const key = normalize(b.author);
-    if (key && !authors.get(key)?.yomi) authors.set(key, { name: b.author, yomi: b.authorYomi });
-  }
-  const ja = new Intl.Collator("ja");
+  const authors = [...authorsOf(books).values()].map(({ name, yomi }) => ({ name, reading: yomi || name })).sort((a, b) => byReading(a.reading, b.reading));
   return {
     genres: GENRES.filter((g) => books.some((b) => b.genres?.includes(g))),
-    authors: [...authors.values()].sort((a, b) => ja.compare(a.yomi || a.name, b.yomi || b.name)).map((a) => a.name),
+    authors: group(authors, (a) => rowOf(a.reading)).map(({ name, items }) => ({ name, items: items.map((a) => a.name) })),
   };
 }
 

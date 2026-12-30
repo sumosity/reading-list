@@ -56,6 +56,20 @@ test("絞り込みと並べ替え", () => {
   assert.equal(t({ sort: "author" }), "うあい");
 });
 
+test("タイトル順は五十音の行、著者順は著者で分ける", () => {
+  assert.deepEqual(["アキ", "がっこう", "ヴェニス", "っ", "ぱん", "ゃ", "をとこ", "「ねこ」", "1Q84", "漢字", ""].map(c.rowOf),
+    ["あ行", "か行", "あ行", "た行", "は行", "や行", "わ行", "な行", "その他", "その他", "その他"]);
+  const list = [
+    book({ title: "漢字の本", author: "K Village" }), book({ title: "火車", yomi: "カシャ", author: "宮部みゆき" }), book({ title: "「あ」", author: "" }),
+    book({ title: "ガラス", author: "宮部みゆき", authorYomi: "ミヤベミユキ" }), book({ title: "いす", author: "阿部", authorYomi: "アベ" }),
+  ];
+  const show = (o) => c.selectBooks(list, o).groups.map((g) => [g.name, ...g.items.map((b) => b.title)].join(" "));
+  assert.deepEqual(show({ sort: "title" }), ["あ行 「あ」 いす", "か行 火車 ガラス", "その他 漢字の本"]);
+  assert.deepEqual(show({ sort: "author" }), ["阿部 いす", "宮部みゆき 火車 ガラス", "K Village 漢字の本", "著者なし 「あ」"]);
+  assert.deepEqual(show({ sort: "new" }).length, 1);
+  assert.deepEqual(show({ sort: "title", query: "宮部" }), ["か行 火車 ガラス"]);
+});
+
 test("メモ帳の行を題名として読む", () => {
   const t = (s) => c.parseLines(s);
   assert.deepEqual(

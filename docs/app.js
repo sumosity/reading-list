@@ -129,8 +129,8 @@ async function linkBooks() {
     const now = books.find((b) => b.id === was.id);
     if (!hit || !now || !isLoose(now) || now.title !== was.title || now.author !== was.author) return;
     // 英字の著者名は、日本語の名前に替える
-    const author = /^[\x20-\u024f]*$/.test(now.author) ? hit.author : now.author;
-    const next = { genres: hit.genres, author, yomi: hit.yomi || now.yomi, authorYomi: hit.authorYomi || now.authorYomi, looked: true };
+    const author = hit.author && /^[\x20-\u024f]*$/.test(now.author) ? hit.author : now.author;
+    const next = { genres: hit.genres ?? now.genres, author, yomi: hit.yomi || now.yomi, authorYomi: hit.authorYomi || now.authorYomi, looked: now.looked || Boolean(hit.genres) };
     if (Object.keys(next).every((k) => String(next[k]) === String(now[k]))) return;
     Object.assign(now, next);
     changed = true;
@@ -200,20 +200,27 @@ function toggle(id, kind) {
   if ($("state").value !== "all") toast(book.title.slice(0, 14), () => updateBook(id, { [kind]: !value }));
 }
 
-function bookRow(book) {
-  const text = name(book);
+function bookRow(book, underAuthor = false) {
+  const text = name(underAuthor ? { ...book, author: "" } : book);
   const memo = book.memo.trim();
   if (memo) text.append(el("small", { textContent: `✎ ${memo.slice(0, 40)}` }));
   return el("li", {},
     el("button", { className: "name", type: "button", onclick: () => openEdit(book.id) }, text),
-    checkButton("bought", "買った", book), checkButton("read", "読んだ", book));
+    checkButton("bought", "購入済", book), checkButton("read", "読了", book));
 }
 
-function fillSelect(select, label, values) {
+// groups の name は、選べない見出しになる
+const drawn = new Map();
+function fillSelect(select, label, groups) {
   const now = select.value;
-  const all = now && !values.includes(now) ? [now, ...values] : values;
-  if (select.options.length !== all.length + 1 || all.some((v, i) => select.options[i + 1].value !== v)) {
-    select.replaceChildren(new Option(label, ""), ...all.map((v) => new Option(v, v)));
+  const all = now && !groups.some((g) => g.items.includes(now)) ? [{ name: "", items: [now] }, ...groups] : groups;
+  const key = JSON.stringify(all);
+  if (drawn.get(select) !== key) {
+    drawn.set(select, key);
+    select.replaceChildren(new Option(label, ""), ...all.flatMap(({ name: head, items }) => {
+      const options = items.map((v) => new Option(v, v));
+      return head ? [el("optgroup", { label: head }, ...options)] : options;
+    }));
     select.value = now;
   }
   select.classList.toggle("on", Boolean(now));
@@ -221,16 +228,19 @@ function fillSelect(select, label, values) {
 
 function render() {
   const { genres, authors } = choices(books);
-  fillSelect($("genre"), "ジャンル", genres);
+  fillSelect($("genre"), "ジャンル", [{ name: "", items: genres }]);
   fillSelect($("author"), "著者", authors);
-  const { hits, maybe } = selectBooks(books, {
+  const { hits, maybe, groups } = selectBooks(books, {
     query: $("query").value, state: $("state").value, sort: $("sort").value, genre: $("genre").value, author: $("author").value,
   });
   $("notices").replaceChildren(...notices());
   // 操作していたボタンのフォーカスを、描き直した後も保つ
   const focused = document.activeElement?.closest?.(".check")?.getAttribute("aria-label");
-  $("list").replaceChildren(...hits.map(bookRow));
-  $("maybe").replaceChildren(...maybe.map(bookRow));
+  const byAuthor = $("sort").value === "author";
+  $("list").replaceChildren(...groups.flatMap(({ name: head, items }) => [
+    ...(head ? [el("li", { className: "sec", textContent: head })] : []), ...items.map((b) => bookRow(b, byAuthor)),
+  ]));
+  $("maybe").replaceChildren(...maybe.map((b) => bookRow(b)));
   if (focused) [...document.querySelectorAll(".check")].find((b) => b.getAttribute("aria-label") === focused)?.focus({ preventScroll: true });
   $("maybe-h").hidden = !maybe.length;
   $("none").hidden = hits.length + maybe.length > 0;
@@ -645,7 +655,7 @@ async function lookUpReadings() {
       const [genres] = (hit && !now?.genres && await askLibrary("guess", [{ ...hit, author: hit.author || book.author }])) || [];
       if (now?.title !== book.title || now.author !== book.author) continue;
       if (genres?.length) now.genres = genres;
-      Object.assign(now, { looked: true, yomi: hit?.yomi ?? "", authorYomi: book.author ? hit?.authorYomi ?? "" : "" });
+      Object.assign(now, { looked: true, yomi: hit?.yomi ?? "", authorYomi: hit?.authorYomi || now.authorYomi });
       save();
     } catch {
       // 混雑や通信の不調が続かないよう、間を空ける

@@ -104,6 +104,13 @@ export function linkBook(lib, { title, author }) {
   return hit ? toItem(lib, hit) : null;
 }
 
+// 本データにない本でも、著者の読みだけは返す
+export function linkAuthor(lib, author) {
+  const name = sound(author);
+  const yomi = name && lib.authors.find((x) => x.keys[0] === name && x.yomi)?.yomi;
+  return yomi ? { authorYomi: yomi } : null;
+}
+
 // 本データにない本のジャンルを、分類番号と著者から付ける
 const SERIES = [["ミステリー", /ミステリ|推理|Mystery/i], ["SF", /SF/], ["ホラー", /ホラー/], ["時代・歴史", /時代|歴史/], ["ファンタジー", /ファンタジ|FT/], ["恋愛", /ロマンス|ハーレクイン/]];
 

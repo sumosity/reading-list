@@ -114,10 +114,10 @@ def main():
         fits()
         shot("bulk")
         page.locator("#b-next").click()
-        assert page.locator("#list .check[aria-label^=買った][aria-pressed=true]").count() == 12
-        assert page.locator("#list .check[aria-label^=読んだ][aria-pressed=true]").count() == 0
+        assert page.locator("#list .check[aria-label^=購入済][aria-pressed=true]").count() == 12
+        assert page.locator("#list .check[aria-label^=読了][aria-pressed=true]").count() == 0
         for name in ("告白", "三体"):
-            page.get_by_role("button", name=f"買った：{name}").click()
+            page.get_by_role("button", name=f"購入済：{name}").click()
         assert titles()[:3] == ["告白", "三体", "100万回生きたねこ"], titles()
         assert len(titles()) == 12
 
@@ -199,22 +199,22 @@ def main():
         assert len(titles()) == 14, titles()
 
         # チェック、絞り込み、元に戻す
-        page.get_by_role("button", name="買った：告白").click()
-        page.get_by_role("button", name="読んだ：告白").click()
-        page.get_by_role("button", name="買った：三体").click()
+        page.get_by_role("button", name="購入済：告白").click()
+        page.get_by_role("button", name="読了：告白").click()
+        page.get_by_role("button", name="購入済：三体").click()
         shot("list")
         fits()
         rows = page.evaluate("[...document.querySelectorAll('#list li')].filter(e => { const r = e.getBoundingClientRect(); return r.top >= document.querySelector('.top').getBoundingClientRect().bottom - 1 && r.bottom <= document.querySelector('nav').getBoundingClientRect().top + 1 }).length")
         assert rows >= 11, f"一度に見える本が{rows}冊しかない"
         page.locator("#query").fill("三体")
-        # 「ほしい本」からは、買った・読んだのどちらを付けても外れ、元に戻せる
+        # 「ほしい本」からは、購入済・読了のどちらを付けても外れ、元に戻せる
         page.locator("#state").select_option("wanted")
         assert titles() == []
         page.locator("#query").fill("見本の本1")
-        for kind in ("買った", "読んだ"):
-            if kind == "買った":
+        for kind in ("購入済", "読了"):
+            if kind == "購入済":
                 page.locator("#state").select_option("all")
-                page.get_by_role("button", name="買った：見本の本1").click()
+                page.get_by_role("button", name="購入済：見本の本1").click()
                 page.locator("#state").select_option("wanted")
             assert titles() == ["見本の本1"], titles()
             page.get_by_role("button", name=f"{kind}：見本の本1").click()
@@ -224,7 +224,7 @@ def main():
         page.locator("#query").fill("三体")
         page.locator("#state").select_option("waiting")
         assert titles() == ["三体"], titles()
-        page.get_by_role("button", name="読んだ：三体").click()
+        page.get_by_role("button", name="読了：三体").click()
         assert titles() == []
         page.locator("#toast-undo").click()
         assert titles() == ["三体"], titles()
