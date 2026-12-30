@@ -123,7 +123,7 @@ function installNotice() {
     }));
   }
   const how = isIOS
-    ? "本を登録する前に、ホーム画面に追加してください。共有ボタン（四角から上向きの矢印）を押し、「ホーム画面に追加」を選びます。追加したあとは、ホーム画面の「読みたい本」から開きます。"
+    ? "本を登録する前に、ホーム画面に追加してください。共有ボタン（四角から上向きの矢印）を押し、「ホーム画面に追加」を選びます。追加したあとは、ホーム画面の「本メモ」から開きます。"
     : "ホーム画面に追加すると、アプリのように開けます。";
   const button = installPrompt && el("button", {
     className: "primary", type: "button", textContent: "ホーム画面に追加",
@@ -528,7 +528,7 @@ async function sendFile(name, text) {
 async function backup() {
   const d = new Date();
   const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
-  if (!await sendFile(`読みたい本-${day}.txt`, makeBackup(state.books))) return;
+  if (!await sendFile(`本メモ-${day}.txt`, makeBackup(state.books))) return;
   state.lastBackup = Date.now();
   save();
   showBackupWhen();

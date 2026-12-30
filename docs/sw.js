@@ -1,13 +1,13 @@
 // VERSIONとFILESは tools/stamp.py が配信ファイルの中身から計算して書き込む
-const VERSION = "70068bd3ed3b";
+const VERSION = "dd7cd5dc49e3";
 const FILES = {
-  "app.js": "bc88aebd1a9c304e",
+  "app.js": "8b22ac14882dfe58",
   "core.js": "d8d9d59c5ed1c274",
   "icons/apple-touch-icon.png": "e46daa0a61187c27",
   "icons/icon-192.png": "6fe1f3f02e43665b",
   "icons/icon-512.png": "de910dd96f4c6af6",
-  "./": "c5de06c3776a49bd",
-  "manifest.webmanifest": "70c4668d0c422d22",
+  "./": "8d00516726112035",
+  "manifest.webmanifest": "e1069f62ec3e3984",
   "style.css": "d0587f6463eb55d6"
 };
 

@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "読みたい本",
-  "short_name": "読みたい本",
+  "name": "本メモ",
+  "short_name": "本メモ",
   "description": "読みたい本を登録して、買った・読んだとメモを残す",
   "lang": "ja",
   "start_url": "./",
