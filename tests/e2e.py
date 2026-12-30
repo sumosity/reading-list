@@ -186,6 +186,21 @@ def main():
         rows = page.evaluate("[...document.querySelectorAll('#list li')].filter(e => { const r = e.getBoundingClientRect(); return r.top >= document.querySelector('.top').getBoundingClientRect().bottom - 1 && r.bottom <= document.querySelector('nav').getBoundingClientRect().top + 1 }).length")
         assert rows >= 11, f"一度に見える本が{rows}冊しかない"
         page.locator("#query").fill("三体")
+        # 「ほしい本」からは、買った・読んだのどちらを付けても外れ、元に戻せる
+        page.locator("#state").select_option("wanted")
+        assert titles() == []
+        page.locator("#query").fill("見本の本1")
+        for kind in ("買った", "読んだ"):
+            if kind == "買った":
+                page.locator("#state").select_option("all")
+                page.get_by_role("button", name="買った：見本の本1").click()
+                page.locator("#state").select_option("wanted")
+            assert titles() == ["見本の本1"], titles()
+            page.get_by_role("button", name=f"{kind}：見本の本1").click()
+            assert titles() == []
+            page.locator("#toast-undo").click()
+            assert titles() == ["見本の本1"], titles()
+        page.locator("#query").fill("三体")
         page.locator("#state").select_option("waiting")
         assert titles() == ["三体"], titles()
         page.get_by_role("button", name="読んだ：三体").click()

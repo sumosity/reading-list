@@ -97,7 +97,7 @@ export function makeBook(fields, now = Date.now()) {
 
 const STATES = {
   all: () => true,
-  unbought: (b) => !b.bought,
+  wanted: (b) => !b.bought && !b.read,
   unread: (b) => !b.read,
   waiting: (b) => b.bought && !b.read,
   read: (b) => b.read,

@@ -48,7 +48,7 @@ test("絞り込みと並べ替え", () => {
     book({ title: "う", author: "あ", createdAt: 2, bought: true, read: true }),
   ];
   const t = (o) => c.selectBooks(list, o).hits.map((b) => b.title).join("");
-  assert.equal(t({ state: "unbought" }), "い");
+  assert.equal(t({ state: "wanted" }), "い");
   assert.equal(t({ state: "unread" }), "あい");
   assert.equal(t({ state: "waiting" }), "あ");
   assert.equal(t({ state: "read" }), "う");
