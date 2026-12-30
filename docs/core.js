@@ -181,7 +181,7 @@ function halves(text) {
 
 // 国会図書館に尋ねる条件を、試す順に並べる。近い本が十分に見つかるまで先へ進む
 export function searchPlans({ title, author }) {
-  if (title && author) return [{ title, author }, { author }, { title }];
+  if (title && author) return [{ title, author }, { title }, ...halves(title).map((h) => ({ title: h, author }))];
   if (title) return [title, swapLong(title), ...halves(title)].filter(Boolean).map((t) => ({ title: t }));
   if (author) return [{ author }, ...halves(author).map((h) => ({ author: h }))];
   return [];

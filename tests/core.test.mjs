@@ -124,7 +124,7 @@ test("尋ねる条件は多くても4つ", () => {
   assert.deepEqual(c.searchPlans({ title: "白夜光", author: "" }).map((p) => p.title), ["白夜光", "白夜", "夜光"]);
   assert.deepEqual(c.searchPlans({ title: "", author: "東野圭悟" }).map((p) => p.author), ["東野圭悟", "東野", "圭悟"]);
   assert.deepEqual(c.searchPlans({ title: "ノルウェーの森", author: "" }).map((p) => p.title), ["ノルウェーの森", "ノルウェイの森", "ノルウェ", "ェーの森"]);
-  assert.equal(c.searchPlans({ title: "a", author: "b" }).length, 3);
+  assert.deepEqual(c.searchPlans({ title: "白夜光", author: "東野" }).map((p) => [p.title, p.author]), [["白夜光", "東野"], ["白夜光", undefined], ["白夜", "東野"], ["夜光", "東野"]]);
   assert.deepEqual(c.searchPlans({ title: "", author: "" }), []);
   const p = new URL(c.searchUrl({ title: "火車&x=1" })).searchParams;
   assert.equal(p.get("title"), "火車&x=1");
