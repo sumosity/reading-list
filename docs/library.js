@@ -1,6 +1,6 @@
 // 同梱の本データを読み、探す。形式は tools/build_db.py を参照
 
-import { GENRES, PART, distance, formOf, sound, titleParts, withoutVolume } from "./core.js";
+import { dropFar, GENRES, PART, distance, formOf, sound, titleParts, withoutVolume } from "./core.js";
 
 const NEAR = 0.6;
 
@@ -85,6 +85,7 @@ export function searchLibrary(lib, { title = "", author = "", genre = "" }, limi
       if (fits(w) && main >= (best >= 2 ? 2 : NEAR)) rows.push({ w, main, sub: 0, extra: 0 });
     }
   }
+  if (t) rows = dropFar(rows);
   rows.sort((x, y) => y.main - x.main || y.sub - x.sub || x.extra - y.extra || y.w.count - x.w.count);
   return { items: rows.slice(0, limit).map((r) => {
     const item = toItem(lib, r.w);

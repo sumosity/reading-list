@@ -1,4 +1,4 @@
-import { GENRES, addSearch, arrange, choices, cleanAuthor, pickAuthor, findSame, findSearch, knownAuthor, makeBook, normalize, packBackup, parseLines, readBackup, readSearches, sameBooks, searchPlans, searchUrl, selectBooks, titleParts, withoutVolume } from "./core.js";
+import { GENRES, addSearch, arrange, choices, cleanAuthor, pickAuthor, findSame, findSearch, knownAuthor, loose, makeBook, normalize, packBackup, parseLines, readBackup, readSearches, sameBooks, searchPlans, searchUrl, selectBooks, sound, titleParts, withoutVolume } from "./core.js";
 
 const KEY = "reading-list";
 const BROKEN = `${KEY}.broken-`;
@@ -506,7 +506,8 @@ async function runSuggest() {
   const all = [...fresh, ...(kept?.items ?? []).filter((it) => !findSame(fresh, it))];
   $("s-list").replaceChildren(...all.map(suggestRow));
   // 本データで足りるときは、国立国会図書館サーチに尋ねない
-  if (want.genre || (want.title ? kept?.best === 4 : kept?.best >= 2) || Math.max([...want.title].length, [...want.author].length) < 2) {
+  const isSame = kept?.best === 4 && kept.items.some((it) => [it.title, it.yomi].some((n) => loose(n) === loose(want.title)));
+  if (want.genre || (want.title ? isSame : kept?.best >= 2) || Math.max([...want.title].length, [...want.author].length) < 2) {
     clearTimeout(timer);
     suggest = null;
     cap(!all.length ? "候補がありません" : fresh.length || kept.best >= 1 ? "候補" : "もしかして");
@@ -516,8 +517,9 @@ async function runSuggest() {
   let result = arrange(all, want);
   const plans = searchPlans(want);
   try {
-    // 似た題名が本データにあれば、入力どおりの題名を1回だけ確かめる
-    for (const plan of all.length ? plans.slice(0, 1) : plans) {
+    // 似た題名が本データにあれば、入力どおりの題名と、その書き方違いだけを確かめる
+    const isSpelling = (p, i) => !i || !want.author && sound(p.title) === sound(want.title);
+    for (const plan of all.length ? plans.filter(isSpelling) : plans) {
       const items = await askNdl(plan, control.signal);
       const genres = await askLibrary("guess", items);
       if (suggest !== control) return;

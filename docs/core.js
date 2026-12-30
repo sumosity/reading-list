@@ -385,6 +385,18 @@ function measure(want, names, even) {
 const NEAR = 0.6;
 const PLENTY = 10;
 
+// 探した言葉で始まる題名があるときは、字が似ているだけの題名を出さない
+export function dropFar(rows) {
+  return rows.some((r) => r.main >= 3) ? rows.filter((r) => r.main >= PART) : rows;
+}
+
+// 小説・料理の本、分類番号がまだ付いていない新しい本、ほかの分野の本の順に出す
+function worth(it) {
+  if (it.count || /^(9|596)/.test(it.ndc ?? "")) return 3;
+  if (it.ndc) return 1;
+  return Number(it.year) >= new Date().getFullYear() - 1 ? 2 : 0;
+}
+
 // 版違いを1件にまとめ、近い順に並べる
 //   items: 近い本  rest: 全部  found: 言葉を含む本があるか  enough: これ以上探さなくてよいか
 export function arrange(items, { title = "", author = "" }) {
@@ -404,11 +416,11 @@ export function arrange(items, { title = "", author = "" }) {
     if (JAPANESE.test(title + author) && !JAPANESE.test(it.title)) continue;
     const t = title ? closeness(title, [it.title, withoutVolume(it.title), it.yomi]) : null;
     const a = author ? closeness(author, [it.author, it.authorYomi]) : null;
-    const extra = title ? Math.min(...[it.title, it.yomi].map((n) => Math.abs(loose(n).length - loose(title).length))) : 0;
-    rows.push({ it: row, proper: Boolean(it.ndc || it.count), main: t ?? a ?? 0, sub: t === null ? 0 : a ?? 0, extra });
+    const extra = title ? Math.min(...[it.title, it.yomi].map((n) => Math.abs(loose(String(n ?? "").split(/ [:=;] /)[0]).length - loose(title).length))) : 0;
+    rows.push({ it: row, worth: worth(it), main: t ?? a ?? 0, sub: t === null ? 0 : a ?? 0, extra });
   }
-  rows.sort((x, y) => y.main - x.main || y.sub - x.sub || y.proper - x.proper || x.extra - y.extra || (title ? x.it.title.length - y.it.title.length : 0) || (y.it.count ?? 0) - (x.it.count ?? 0) || y.it.year.localeCompare(x.it.year));
-  const near = rows.filter((r) => r.main >= NEAR);
+  rows.sort((x, y) => y.main - x.main || y.sub - x.sub || y.worth - x.worth || x.extra - y.extra || (title ? x.it.title.length - y.it.title.length : 0) || (y.it.count ?? 0) - (x.it.count ?? 0) || y.it.year.localeCompare(x.it.year));
+  const near = (title ? dropFar : (r) => r)(rows.filter((r) => r.main >= NEAR));
   const best = near[0]?.main ?? 0;
   // 英語で探して日本語の題名が見つかったときは近さを測れないので、見つかったもので足りるとする
   const latin = /^[\x20-\x7e]+$/.test(title || author);
