@@ -156,5 +156,8 @@ test("バックアップから元に戻せる", () => {
     assert.deepEqual([back.color, back.searches.length, back.searches[0].star, back.searches[0].found], ["blue", 1, true, []]);
     assert.equal(new Set(back.books.map((b) => b.id)).size, 3);
   }
+  const only = c.packBackup({ books: all });
+  assert.ok(!/searches|color/.test(only));
+  assert.deepEqual([c.readBackup(only).books.length, c.readBackup(only).searches, c.readBackup(only).color], [3, null, undefined]);
   for (const bad of ["", "文章", "{}", '{"books":[]}', '{"books":[{"title":""}]}', text.slice(0, -40)]) assert.equal(c.readBackup(bad), null, bad);
 });

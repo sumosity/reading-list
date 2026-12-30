@@ -75,6 +75,7 @@ label input, label textarea { margin-top: .15rem; font-size: 1.0625rem; color: v
 .btn:disabled { color: var(--sub); border-color: var(--line); cursor: default; }
 .link { min-height: 2.6rem; padding: 0; color: var(--sub); text-decoration: underline; text-underline-offset: .2em; }
 label.link { display: flex; align-items: center; font-size: 1rem; }
+.plain { gap: .6rem; text-decoration: none; }
 #b-memo { display: grid; gap: .6rem; }
 .entry { flex-direction: column; align-items: stretch; padding: .55rem 0; gap: .35rem; }
 .entry > div { display: flex; gap: .4rem; align-items: center; }

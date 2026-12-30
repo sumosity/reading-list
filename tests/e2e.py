@@ -371,6 +371,12 @@ def main():
         shot("backup")
         page.locator("#k-copy").click()
         expect(page.locator("#k-msg")).to_contain_text("コピーしました")
+        assert "searches" not in page.evaluate("window.copied")
+        page.locator("#k-all").check()
+        page.locator("#k-copy").click()
+        page.wait_for_timeout(200)
+        assert "searches" in page.evaluate("window.copied")
+        expect(page.locator("#k-msg")).to_contain_text("コピーしました")
         copied = page.evaluate("window.copied")
         with page.expect_download() as got:
             page.locator("#k-save").click()

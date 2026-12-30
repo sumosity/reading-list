@@ -95,12 +95,12 @@ export function makeBook(fields, now = Date.now()) {
   };
 }
 
-// バックアップの文章。1冊1行で、空の項目は書かない
+// バックアップの文章。1冊1行で、空の項目は書かない。searches がなければ本だけにする
 export function packBackup({ books, searches, color }) {
   const short = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => k !== "id" && v !== "" && v !== false));
   const lines = (list) => (list.length ? `[\n${list.map((o) => JSON.stringify(short(o))).join(",\n")}\n]` : "[]");
-  const kept = searches.map(({ title, author, genre, star }) => ({ title, author, genre, star }));
-  return `{"app":"本メモ","version":1,"color":${JSON.stringify(color)},"books":${lines(books)},"searches":${lines(kept)}}`;
+  const kept = searches?.map(({ title, author, genre, star }) => ({ title, author, genre, star }));
+  return `{"app":"本メモ","version":1,"books":${lines(books)}${kept ? `,"color":${JSON.stringify(color)},"searches":${lines(kept)}` : ""}}`;
 }
 
 // 前後に余分な文章があっても読む。本が1冊もなければ null を返す

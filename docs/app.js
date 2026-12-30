@@ -924,11 +924,12 @@ for (const field of [$("query"), $("a-title")]) field.addEventListener("input", 
   clearSuggest();
   render();
   $("k-text").value = $("k-msg").textContent = "";
+  $("k-all").checked = false;
   $("backup").showModal();
   document.activeElement?.blur();
 });
 
-const backupText = () => packBackup({ books, searches, color: document.documentElement.dataset.bg });
+const backupText = () => packBackup($("k-all").checked ? { books, searches, color: document.documentElement.dataset.bg } : { books });
 $("k-copy").onclick = async () => {
   try {
     await navigator.clipboard.writeText(backupText());
