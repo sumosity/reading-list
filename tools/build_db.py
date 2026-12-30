@@ -5,6 +5,7 @@
 区切りはタブ。ジャンルは1行目の順のビットを16進数にしたもの。
 """
 import collections
+import hashlib
 import importlib.util
 import json
 import re
@@ -30,8 +31,13 @@ def fold(s):
     return re.sub(r"[\s・,、。.'\"「」『』()\[\]〈〉《》【】!?:;~〜\-‐–—=＝ー]", "", s)
 
 
+def digest(name):
+    return hashlib.sha256(fold(name).encode()).hexdigest()[:12]
+
+
 def clean(name):
-    parts = [p.strip() for p in re.split(r"[,，／]", name)]
+    # 没年や刊行年だけが付いた名前「山田太郎-2010」からは、年を除く
+    parts = [re.sub(r"\s*(?:-|pub\. ?)\d{4}[\d.]*$", "", p.strip()) for p in re.split(r"[,，／]", name)]
     return [p for p in parts if p and not re.search(r"^(?:平安|鎌倉|室町|江戸|奈良|明治)|世紀$", p) and not re.match(r"(?:active |approximately |ca\. ?|pub\. ?)?\d{3,4}\??\s*(?:-|$)", p)]
 
 
@@ -71,7 +77,7 @@ def main():
             wiki_work[fold(r["author"]), fold(r["title"])] |= genres(r["genre"], G.WIKIDATA)
     hand = {fold(k): v for k, v in G.BY_AUTHOR.items()}
     works_by_title = {fold(t): set(g) for t, g in G.WORKS.items()}
-    adult = {fold(a) for a in G.ADULT_AUTHORS.split()}
+    adult = set(G.ADULT_AUTHORS.split())
 
     works, names, seen, skipped = {}, collections.defaultdict(collections.Counter), set(), collections.Counter()
     for line in (src / "books.jsonl").open(encoding="utf-8"):
@@ -86,7 +92,7 @@ def main():
         text = " ".join([b["t"], *b["s"]])
         who = person(b)
         reason = ("分類" if not form else "日本語以外" if b["l"] != "jpn" or not JAPANESE.search(b["t"]) and not re.search(r"\w", b["t"])
-                  else "漫画" if "漫画" in b["g"] else "大人向け" if G.ADULT.search(text + b["p"]) or who and fold(who[1]) in adult else "著者なし" if not who and form != "料理" else "")
+                  else "漫画" if "漫画" in b["g"] else "大人向け" if G.ADULT.search(text + b["p"]) or who and digest(who[1]) in adult else "著者なし" if not who and form != "料理" else "")
         if reason:
             skipped[reason] += 1
             continue
