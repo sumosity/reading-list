@@ -77,14 +77,19 @@ label input, label textarea { margin-top: .15rem; font-size: 1.0625rem; color: v
 label.link { display: flex; align-items: center; font-size: 1rem; }
 .plain { gap: .6rem; text-decoration: none; }
 #b-memo { display: grid; gap: .6rem; }
-.entry { flex-direction: column; align-items: stretch; padding: .55rem 0; gap: .35rem; }
+.entry { flex-direction: column; align-items: stretch; margin-bottom: 1rem; padding: .6rem; gap: .4rem; border: 1.5px solid var(--box); border-radius: .7rem; }
+.busy { animation: busy 1.2s ease-in-out infinite alternate; }
+@keyframes busy { to { opacity: .35; } }
 .entry > div { display: flex; gap: .4rem; align-items: center; }
 .entry input { flex: 1; min-width: 0; margin: 0; }
 .entry select { flex: none; width: 6.6rem; height: 2.75rem; padding: 0 .4rem; font-size: 1rem; border: 1px solid var(--line); border-radius: .5rem; }
 .entry small { margin: 0; }
 .entry small:empty, .hints:empty { display: none !important; }
-.entry .hints { flex-wrap: wrap; }
-.hints button { min-height: 2.3rem; padding: .2rem .7rem; font-size: .95rem; text-align: start; border: 1px solid var(--line); border-radius: .5rem; }
+.entry .hints { flex-direction: column; align-items: stretch; gap: 0; margin-left: .3rem; padding-left: .7rem; border-left: 3px solid var(--line); }
+.hints::before { content: "もしかして"; font-size: .8rem; color: var(--sub); }
+.hints button { min-height: 2.5rem; padding: .2rem 0; font-size: .95rem; text-align: start; }
+.hints button + button { border-top: 1px solid var(--line); }
+.hints small { margin-left: .5rem; }
 input[type=checkbox], input[type=radio] { width: 1.35rem; height: 1.35rem; margin: 0; flex: none; accent-color: var(--ink); }
 
 nav {

@@ -145,9 +145,9 @@ def main():
                     tags = {form} | known | tags & {"児童書", "ライトノベル"}
                 if "お菓子・パン" in tags:
                     tags.add("料理")
-            # ミステリーと料理は広く、ほかは文庫になった本と版を重ねた本を入れる
-            keep = "料理" in tags or w["n"] >= 2 or "ミステリー" in tags and total >= 2
-            if not tags & {"ミステリー", "料理"}:
+            # ミステリーと料理と日常ものは広く、ほかは文庫になった本と版を重ねた本を入れる
+            keep = "料理" in tags or w["n"] >= 2 or tags & {"ミステリー", "日常もの"} and total >= 2
+            if not tags & {"ミステリー", "料理", "日常もの"}:
                 keep = w["n"] >= 3 or w["pocket"] and not tags & {"児童書", "ライトノベル"}
             if w["vanity"] and w["n"] < 4 or form == "詩歌" and w["n"] < 3:
                 keep = False

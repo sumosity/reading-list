@@ -603,6 +603,7 @@ function saveDraft() {
 function showBulk(on) {
   $("bulk").hidden = !on;
   $("add-form").hidden = on;
+  $("s-line").hidden = on;
   $("h-list").classList.toggle("off", on);
   $("b-memo").hidden = true;
   // 戻ったときは、残っている入力で探し直す
@@ -629,6 +630,7 @@ function drawBulk() {
     const item = { title: row.title.trim(), author: row.author.trim() };
     const text = !item.title ? "" : findSame(books, item) ? "登録済み" : findSame(seen, item) ? "同じ本があります" : "";
     row.skip = !item.title || Boolean(text);
+    row.view.note.classList.toggle("busy", !text && /検索中|順番待ち/.test(row.state));
     row.view.note.textContent = text || row.state || row.extra?.genres?.join("・") || "";
     row.view.as.value = row.as;
     row.view.remove.hidden = !isFilled(row);
@@ -645,12 +647,12 @@ function drawBulk() {
 
 function addRow({ title = "", author = "", memo = "", as = "wanted" }) {
   // fill：著者を自動で入れてよいか。auto：著者を自動で入れたか。extra：見つけた本のジャンルと読み
-  const row = { title, author, memo, as, settled: false, fill: !author, auto: false, extra: null, state: "", turn: 0 };
+  const row = { title, author, memo, as, settled: false, fill: !author, auto: false, extra: null, state: "", looking: "", control: null, turn: 0 };
   const input = (key, label) => el("input", {
     type: "text", value: row[key], placeholder: label, autocomplete: "off", enterKeyHint: "next", ariaLabel: label,
     oninput: (e) => {
       row[key] = e.target.value;
-      Object.assign(row, { settled: false, extra: null, state: "", fill: key === "title" && (row.auto || !row.author.trim()) });
+      Object.assign(row, { settled: false, extra: null, state: "", looking: "", fill: key === "title" && (row.auto || !row.author.trim()) });
       // 題名を直したら、前の題名に合わせて入れた著者を消す
       if (key === "title" && row.auto) row.author = row.view.author.value = "";
       row.auto = false;
@@ -672,23 +674,24 @@ function addRow({ title = "", author = "", memo = "", as = "wanted" }) {
     } }, ...AS.map(([value, label]) => new Option(label, value))),
   };
   const remove = el("button", { className: "star", type: "button", textContent: "×", ariaLabel: "この行を消す", onclick: () => {
-    row.turn++;
+    nextTurn(row);
     rows = rows.filter((r) => r !== row);
     view.li.remove();
     drawBulk();
   } });
   view.remove = remove;
-  view.li = el("li", { className: "entry" }, el("div", {}, view.title, remove), el("div", {}, view.author, view.as), view.hints, view.note);
+  view.li = el("li", { className: "entry" }, el("div", {}, view.title, remove), el("div", {}, view.author, view.as), view.note, view.hints);
   rows.push(row);
   $("b-list").append(view.li);
   return row;
 }
 
 function putRow(row, { title = row.title, author = row.author, genres = null, yomi = "", authorYomi = "" }) {
-  row.turn++;
+  nextTurn(row);
   Object.assign(row, { title, author, settled: true, fill: false, auto: false, state: "", extra: genres ? { genres, yomi, authorYomi, looked: Boolean(yomi) } : null });
-  row.view.title.value = title;
-  row.view.author.value = author;
+  // 同じ値を入れ直すと、文字の変換が途切れる
+  if (row.view.title.value !== title) row.view.title.value = title;
+  if (row.view.author.value !== author) row.view.author.value = author;
 }
 
 function drawHints(row, items) {
@@ -698,15 +701,22 @@ function drawHints(row, items) {
     onmousedown: (e) => e.preventDefault(),
     onclick: () => {
       putRow(row, item);
+      row.auto = Boolean(item.title);
       drawHints(row, []);
       drawBulk();
     },
   }, item.title ? name(item) : item.author)));
 }
 
+// 行の前の検索をやめ、新しい番号を返す。番号が変わった検索の結果は使わない
+function nextTurn(row) {
+  row.control?.abort();
+  return ++row.turn;
+}
+
 // 入力の途中で、題名か著者の候補を出す
 async function hint(row, key) {
-  const turn = ++row.turn;
+  const turn = nextTurn(row);
   await sleep(250);
   if (row.turn !== turn) return;
   const word = row[key].trim();
@@ -725,64 +735,85 @@ async function hint(row, key) {
     drawBulk();
   }
   drawHints(row, items.slice(0, 4));
+  if (hit || key !== "title" || !row.fill || [...word].length < 2) return;
+  // 本データになければ、入力欄を離れなくても、手が止まったら探しに行く
+  await sleep(1000);
+  if (row.turn !== turn) return;
+  row.looking = word;
+  lookUpRow(row);
+  drawBulk();
 }
 
 // 題名と著者を分け、著者の書き方をそろえる。決められないときは候補を出す
 async function settleRows(list) {
   const asked = list.filter((r) => r.title.trim());
+  const isLooking = (r) => r.fill && r.looking === r.title.trim();
   if (!asked.length) return;
-  const turns = asked.map((r) => ++r.turn);
+  const turns = asked.map((r) => (isLooking(r) ? r.turn : nextTurn(r)));
   const found = await askLibrary("settle", { items: asked.map((r) => ({ title: r.title.trim(), author: r.author.trim(), fill: r.fill })), own: ownAuthors(asked.length === 1 ? asked[0] : null) });
   asked.forEach((row, i) => {
     if (row.turn !== turns[i]) return;
+    // 入力の途中で始めた検索は、本データから何も分からなければそのまま続ける
+    if (isLooking(row) && !(found && (found[i].author || found[i].title !== row.title.trim() || found[i].cuts?.length))) return;
     const { fill, auto, author } = row;
     if (found) putRow(row, found[i]);
     row.settled = true;
     row.auto = auto || fill && row.author !== author;
     if (fill && !row.author) lookUpRow(row, found?.[i].cuts);
     if (!found) return;
-    drawHints(row, [...found[i].maybe.filter((author) => author !== row.author).map((author) => ({ author })), ...(found[i].cuts ?? [])]);
+    row.looking = "";
+    const hints = [...found[i].maybe.filter((author) => author !== row.author).map((author) => ({ author })), ...(found[i].cuts ?? [])];
+    if (hints.length || row.author) drawHints(row, hints);
   });
   drawBulk();
 }
 
-// 本データにない題名を、国立国会図書館サーチに1冊ずつ尋ねて、著者とジャンルを入れる
+// 本データにない題名を、国立国会図書館サーチに1冊ずつ尋ねて、著者とジャンルを入れる。尋ね方は、ふだんの検索と同じ
 let asking = Promise.resolve();
 let waiting = 0;
 function lookUpRow(row, cuts = []) {
   const turn = row.turn;
   const title = row.title.trim();
-  const part = titleParts(title)[0];
-  const plans = [...cuts, { title }, ...(part ? [{ title: part, whole: title }] : [])];
-  row.state = "検索中…";
+  const control = row.control = new AbortController();
+  const parts = titleParts(title);
+  const say = (state) => {
+    if (row.turn !== turn) return;
+    row.state = state;
+    drawBulk();
+  };
+  const put = (typed, [best, ...others]) => {
+    putRow(row, { ...best, title: typed });
+    row.auto = true;
+    drawHints(row, others.slice(0, 3).map((it) => ({ ...it, title: typed })));
+  };
   waiting++;
+  row.state = waiting > 1 ? "順番待ち" : "検索中…";
   asking = asking.then(async () => {
-    const near = [];
-    for (const plan of plans) {
+    const all = [];
+    for (const plan of [...cuts, ...searchPlans({ title: withoutVolume(title) })]) {
       if (row.turn !== turn) return;
-      const control = new AbortController();
-      const timer = setTimeout(() => control.abort(), 90000);
-      const items = await askNdl({ title: withoutVolume(plan.title), author: plan.author }, control.signal).finally(() => clearTimeout(timer));
+      say("検索中…");
+      const timer = setTimeout(() => control.abort(), 60000);
+      const items = await askNdl({ ...plan, title: withoutVolume(plan.title) }, control.signal).finally(() => clearTimeout(timer));
+      const genres = await askLibrary("guess", items);
+      if (row.turn !== turn) return;
+      const found = items.map((it, i) => ({ ...it, genres: genres?.[i] ?? null })).filter((it) => it.author);
+      const own = ownAuthors(row);
+      const typed = plan.author ? plan.title : title;
+      const same = sameBooks(found, typed, own);
+      if (same.length) return put(typed, same);
+      // 副題を除いた題名は、著者が1人に決まるときだけ使う
+      const short = parts.includes(plan.title) ? sameBooks(found, plan.title, own) : [];
+      if (short.length === 1) return put(title, short);
+      all.push(...found);
+      if (arrange(all, { title }).enough) break;
       // 続けて尋ねるときは、間を空ける
       await sleep(1000);
-      const genres = await askLibrary("guess", items);
-      const all = items.map((it, i) => ({ ...it, genres: genres?.[i] ?? null })).filter((it) => it.author);
-      if (row.turn !== turn) return;
-      const [best, ...others] = sameBooks(all, plan.title, ownAuthors(row));
-      if (best && !(plan.whole && others.length)) {
-        const typed = plan.whole ?? plan.title;
-        putRow(row, { ...best, title: typed });
-        row.auto = true;
-        drawHints(row, others.slice(0, 3).map((it) => ({ ...it, title: typed })));
-        return;
-      }
-      near.push(...arrange(all, { title: plan.title }).items);
     }
-    row.state = near.length ? "" : "見つかりません";
-    if (near.length) drawHints(row, near.slice(0, 4));
-  }).catch(() => {
-    if (row.turn === turn) row.state = navigator.onLine === false ? "オフラインです" : "検索できませんでした";
-  }).finally(() => {
+    const { items } = arrange(all, { title });
+    if (items.length) drawHints(row, items.slice(0, 4));
+    say(items.length || row.view.hints.childElementCount ? "同じ題名は見つかりません" : "見つかりません");
+  }).catch(() => say(navigator.onLine === false ? "オフラインです" : "検索できませんでした")).finally(() => {
     waiting--;
     if (rows.includes(row)) drawBulk();
   });
@@ -790,7 +821,7 @@ function lookUpRow(row, cuts = []) {
 
 function setRows(items) {
   for (const row of rows) {
-    row.turn++;
+    nextTurn(row);
     row.view.li.remove();
   }
   rows = [];

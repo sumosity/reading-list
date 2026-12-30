@@ -80,7 +80,7 @@ def main():
                 return
             asked.append(q.get("title", [""])[0])
             # 「火車」を含む条件だけに答える。誤字の「火事車」には0件を返す
-            body = RSS if asked[-1] in ("火車", "火事", "落ちる") else EMPTY
+            body = RSS if asked[-1] in ("火車", "火　車", "火事", "落ちる") else EMPTY
             if asked[-1] == "落ちる":
                 route.abort()
             elif asked[-1] == "火車" and asked.count("火車") == 1:
@@ -195,6 +195,12 @@ def main():
         entry.nth(0).locator(".hints button", has_text="白夜行").click()
         expect(first_title).to_have_value("白夜行")
         expect(first_author).to_have_value("東野圭吾")
+        # かなで入れて手が止まり、国立国会図書館サーチを待つ間に離れても、本データの本になる
+        first_title.fill("びゃくやこう")
+        page.wait_for_timeout(1800)
+        first_title.press("Enter")
+        expect(first_title).to_have_value("白夜行")
+        expect(first_author).to_have_value("東野圭吾")
         entry.nth(0).get_by_label("状態").select_option("read")
         entry.nth(1).get_by_label("タイトル").fill("名もない本")
         entry.nth(1).get_by_label("タイトル").press("Enter")
@@ -212,7 +218,11 @@ def main():
             entry.nth(2).get_by_label("タイトル").fill("どこにもない本")
             expect(entry.nth(2).get_by_label("著者")).to_have_value("")
             entry.nth(2).get_by_label("タイトル").press("Enter")
-            expect(entry.nth(2)).to_contain_text("見つかりません")
+            expect(entry.nth(2)).to_contain_text("見つかりません", timeout=20000)
+            # 入力欄を離れなくても探す
+            entry.nth(2).get_by_label("タイトル").fill("火　車")
+            expect(entry.nth(2).get_by_label("著者")).to_have_value("宮部みゆき", timeout=15000)
+            entry.nth(2).get_by_label("タイトル").fill("どこにもない本")
             entry.nth(2).get_by_label("著者").fill("手で入れた人")
         entry.nth(2).get_by_label("著者").fill("")
         entry.nth(2).get_by_label("タイトル").fill("三体")
