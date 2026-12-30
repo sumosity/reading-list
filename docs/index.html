@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://ndlsearch.ndl.go.jp; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#1d4468">
+<meta name="theme-color" content="#ffffff">
 <meta name="format-detection" content="telephone=no">
 <meta name="apple-mobile-web-app-title" content="本メモ">
 <title>本メモ</title>
@@ -17,121 +17,77 @@
 </head>
 <body>
 
-<header>
-  <div class="bar">
-    <h1>本メモ</h1>
-    <button id="open-settings" class="plain" type="button">設定</button>
+<main id="v-list">
+  <div class="top">
+    <input id="query" type="search" placeholder="検索" aria-label="検索" autocomplete="off" enterkeyhint="search">
+    <div class="head">
+      <select id="state" aria-label="絞り込み">
+        <option value="all">すべて</option>
+        <option value="unbought">未購入</option>
+        <option value="unread">未読</option>
+        <option value="waiting">買って未読</option>
+        <option value="read">読了</option>
+      </select>
+      <select id="sort" aria-label="並び順">
+        <option value="new">新しい順</option>
+        <option value="title">タイトル順</option>
+        <option value="author">著者順</option>
+      </select>
+      <span class="col">買った</span><span class="col">読んだ</span>
+    </div>
   </div>
-  <input id="query" type="search" placeholder="題名・著者・メモでさがす" aria-label="登録した本をさがす" autocomplete="off" enterkeyhint="search">
-</header>
-
-<main>
   <div id="notices"></div>
-  <div class="filters">
-    <label>買った<select id="f-bought">
-      <option value="all">すべて</option><option value="no">まだ</option><option value="yes">買った</option>
-    </select></label>
-    <label>読んだ<select id="f-read">
-      <option value="all">すべて</option><option value="no">まだ</option><option value="yes">読んだ</option>
-    </select></label>
-    <label>並び順<select id="sort">
-      <option value="new">新しい順</option><option value="title">題名順</option><option value="author">著者順</option>
-    </select></label>
-  </div>
-  <p id="count" role="status"></p>
-  <ul id="list" class="books"></ul>
-  <div id="empty" hidden></div>
+  <ul id="list"></ul>
+  <p id="maybe-h" class="cap" hidden>もしかして</p>
+  <ul id="maybe"></ul>
+  <p id="none" class="none" hidden></p>
 </main>
 
-<button id="open-add" class="primary fab" type="button">＋ 本を追加</button>
+<main id="v-add" hidden>
+  <form id="add-form">
+    <label>タイトル<input id="a-title" autocomplete="off" enterkeyhint="search"></label>
+    <label>著者（任意）<input id="a-author" autocomplete="off" enterkeyhint="search"></label>
+    <div class="row">
+      <button id="to-bulk" class="link" type="button">まとめて登録</button>
+      <button id="a-save" class="btn" type="button" disabled>登録</button>
+    </div>
+  </form>
+  <p id="s-cap" class="cap" role="status"></p>
+  <ul id="s-list"></ul>
+
+  <form id="bulk" hidden>
+    <textarea id="b-text" rows="10" placeholder="1行に1冊" aria-label="1行に1冊"></textarea>
+    <ul id="b-list" hidden></ul>
+    <div class="row">
+      <button id="b-back" class="link" type="button">戻る</button>
+      <button id="b-next" class="btn" type="submit">次へ</button>
+    </div>
+  </form>
+</main>
+
+<main id="v-set" hidden>
+  <fieldset id="colors"><legend>背景色</legend></fieldset>
+  <p class="credit">書誌検索：国立国会図書館サーチAPI</p>
+</main>
+
+<nav>
+  <button type="button" data-view="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>一覧</button>
+  <button type="button" data-view="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>登録</button>
+  <button type="button" data-view="set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>設定</button>
+</nav>
 
 <div id="toast" role="status" hidden><span id="toast-text"></span><button id="toast-undo" type="button">元に戻す</button></div>
 
-<dialog id="edit" aria-labelledby="edit-h">
-  <div class="bar"><h2 id="edit-h">本の情報</h2><button class="plain" data-close type="button">とじる</button></div>
-  <form class="body" id="edit-form">
-    <div class="checks">
-      <button id="e-bought" class="check bought" type="button">買った</button>
-      <button id="e-read" class="check read" type="button">読んだ</button>
+<dialog id="edit" aria-label="本の編集">
+  <form id="edit-form">
+    <label>タイトル<input id="e-title" autocomplete="off"></label>
+    <label>著者（任意）<input id="e-author" autocomplete="off"></label>
+    <label>メモ<textarea id="e-memo" rows="5"></textarea></label>
+    <div class="row">
+      <button id="e-delete" class="link" type="button">削除</button>
+      <button id="e-close" class="btn" type="button">閉じる</button>
     </div>
-    <label>メモ<textarea id="e-memo" rows="6"></textarea></label>
-    <label>題名<input id="e-title" autocomplete="off"></label>
-    <label>著者<input id="e-author" autocomplete="off"></label>
-    <p id="e-info" class="sub"></p>
-    <p class="sub">書いた内容は、そのまま保存されます。</p>
-    <button id="e-delete" class="danger" type="button">この本を消す</button>
   </form>
-</dialog>
-
-<dialog id="add" aria-labelledby="add-h">
-  <div class="bar"><h2 id="add-h">本を追加</h2><button class="plain" data-close type="button">とじる</button></div>
-  <div class="tabs" role="tablist">
-    <button role="tab" type="button" id="t-find" aria-controls="p-find">さがす</button>
-    <button role="tab" type="button" id="t-hand" aria-controls="p-hand">自分で書く</button>
-    <button role="tab" type="button" id="t-paste" aria-controls="p-paste">まとめて</button>
-  </div>
-  <section class="body" id="p-find" role="tabpanel" aria-labelledby="t-find">
-    <form id="find-form">
-      <label>題名<input id="s-title" autocomplete="off" enterkeyhint="search"></label>
-      <label>著者名<input id="s-author" autocomplete="off" enterkeyhint="search"></label>
-      <details>
-        <summary>条件を足す</summary>
-        <label>キーワード<input id="s-keyword" placeholder="例　京都　喫茶店" autocomplete="off" enterkeyhint="search"></label>
-        <label>出版された年<select id="s-from"><option value="">指定しない</option></select></label>
-      </details>
-      <button class="primary" type="submit">さがす</button>
-    </form>
-    <p id="s-status" role="status"></p>
-    <ul id="s-list" class="results"></ul>
-    <details id="ask">
-      <summary>家族にたのんで探してもらう</summary>
-      <p>どんな本を読みたいかを書いて送ります。返事が来たら、「まとめて」に貼り付けると登録できます。</p>
-      <label>読みたい本<textarea id="ask-text" rows="4" placeholder="例　京都が出てくる、読みやすい時代小説。長すぎないもの"></textarea></label>
-      <button id="ask-send" class="primary" type="button">送る</button>
-    </details>
-    <p class="sub">本の検索には、国立国会図書館サーチのAPIを利用しています。</p>
-  </section>
-  <section class="body" id="p-hand" role="tabpanel" aria-labelledby="t-hand">
-    <form id="hand-form">
-      <label>題名<input id="h-title" required autocomplete="off"></label>
-      <label>著者（なくてもよい）<input id="h-author" autocomplete="off"></label>
-      <label>メモ（なくてもよい）<textarea id="h-memo" rows="3"></textarea></label>
-      <label class="tick"><input id="h-bought" type="checkbox">買った</label>
-      <label class="tick"><input id="h-read" type="checkbox">読んだ</label>
-      <button class="primary" type="submit">登録する</button>
-    </form>
-  </section>
-  <section class="body" id="p-paste" role="tabpanel" aria-labelledby="t-paste">
-    <form id="paste-form">
-      <p>メモ帳の文章をコピーして、下に貼り付けてください。1行が1冊になります。</p>
-      <label>本の題名<textarea id="p-text" rows="8" placeholder="火車&#10;告白&#10;三体 / 劉慈欣"></textarea></label>
-      <button class="primary" type="submit">次へ</button>
-    </form>
-    <form id="confirm-form" hidden>
-      <p>登録しない行は、チェックを外してください。</p>
-      <ul id="p-list" class="results"></ul>
-      <fieldset><legend>チェックした本を、まとめて</legend>
-        <label class="tick"><input id="p-bought" type="checkbox">「買った」にする</label>
-        <label class="tick"><input id="p-read" type="checkbox">「読んだ」にする</label>
-      </fieldset>
-      <button id="p-save" class="primary" type="submit">登録する</button>
-      <button id="p-back" class="second" type="button">文章を直す</button>
-    </form>
-  </section>
-</dialog>
-
-<dialog id="settings" aria-labelledby="set-h">
-  <div class="bar"><h2 id="set-h">設定</h2><button class="plain" data-close type="button">とじる</button></div>
-  <div class="body">
-    <h3>バックアップ</h3>
-    <p>本の記録は、このスマホの中だけにあります。スマホの故障や買い替えに備えて、ときどきLINEやメールなどに送っておいてください。</p>
-    <p id="backup-when"></p>
-    <button id="backup" class="primary" type="button">バックアップを送る</button>
-    <h3>バックアップから戻す</h3>
-    <p>保存しておいたファイルを選びます。今ある本は消えません。</p>
-    <label class="second file">ファイルを選ぶ<input id="restore" type="file"></label>
-    <p id="restore-result" role="status"></p>
-  </div>
 </dialog>
 
 <script type="module" src="app.js"></script>

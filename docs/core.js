@@ -1,8 +1,13 @@
 // 画面に依存しない処理。tests/core.test.mjs から検査する。
 
-export const EMPTY = Object.freeze({ version: 1, books: [], lastBackup: 0 });
+const VARIANTS = new Map(Object.entries({
+  澤: "沢", 邊: "辺", 邉: "辺", 齋: "斎", 齊: "斉", 髙: "高", 﨑: "崎", 廣: "広", 國: "国", 眞: "真", 櫻: "桜",
+  龍: "竜", 濱: "浜", 嶋: "島", 嶌: "島", 壽: "寿", 惠: "恵", 學: "学", 會: "会", 藝: "芸", 靜: "静", 淺: "浅",
+  瀧: "滝", 黑: "黒", 戀: "恋", 變: "変", 傳: "伝", 圓: "円", 德: "徳", 榮: "栄", 與: "与", 蟲: "虫",
+}));
+const SMALL = { ァ: "ア", ィ: "イ", ゥ: "ウ", ェ: "エ", ォ: "オ", ッ: "ツ", ャ: "ヤ", ュ: "ユ", ョ: "ヨ", ヮ: "ワ", ヴ: "ブ", ヂ: "ジ", ヅ: "ズ", ヲ: "オ" };
 
-// 検索用に、表記の違い(全角半角・大文字小文字・ひらがなカタカナ・空白・記号)をそろえる
+// 全角半角・大文字小文字・ひらがなカタカナ・空白・記号の違いをそろえる
 export function normalize(text) {
   return String(text ?? "")
     .normalize("NFKC")
@@ -11,8 +16,35 @@ export function normalize(text) {
     .replace(/[\s・,、。.'"「」『』()[\]〈〉《》【】!?:;~〜\-‐–—]/g, "");
 }
 
-export function words(query) {
-  return String(query ?? "").normalize("NFKC").split(/\s+/).map(normalize).filter(Boolean);
+// さらに、長音・小さいかな・旧字体の違いもそろえる。検索だけに使う
+export function loose(text) {
+  return normalize(text).replace(/ー/g, "").replace(/./gu, (c) => SMALL[c] ?? VARIANTS.get(c) ?? c);
+}
+
+// text の中で word に最も近い部分との違いの数(1文字の置き換え・抜け・余分を1とする)
+export function distance(word, text) {
+  const w = [...word];
+  let row = w.map((_, i) => i + 1);
+  let best = w.length;
+  for (const c of text) {
+    let diagonal = 0;
+    let above = 0;
+    row = row.map((left, i) => {
+      above = Math.min(left + 1, above + 1, diagonal + (w[i] === c ? 0 : 1));
+      diagonal = left;
+      return above;
+    });
+    best = Math.min(best, above);
+  }
+  return best;
+}
+
+// 許す誤字の数。短い語は何にでも当たるので許さない
+function allowed(word) {
+  const n = [...word].length;
+  if (n >= 7) return 2;
+  if (n >= 4) return 1;
+  return n === 3 && /\p{Script=Han}/u.test(word) ? 1 : 0;
 }
 
 export function newId() {
@@ -27,9 +59,10 @@ export function makeBook(fields, now = Date.now()) {
     id: typeof fields.id === "string" && fields.id ? fields.id : newId(),
     title: text(fields.title),
     author: text(fields.author),
-    publisher: text(fields.publisher),
-    year: text(fields.year),
     yomi: text(fields.yomi),
+    authorYomi: text(fields.authorYomi),
+    // 読みを調べ終えたか
+    looked: fields.looked === true,
     memo: typeof fields.memo === "string" ? fields.memo : "",
     bought: fields.bought === true,
     read: fields.read === true,
@@ -38,25 +71,36 @@ export function makeBook(fields, now = Date.now()) {
   };
 }
 
-// bought / read は "all" | "yes" | "no"
-export function selectBooks(books, { query = "", bought = "all", read = "all", sort = "new" } = {}) {
-  const terms = words(query);
-  const match = (value, want) => want === "all" || value === (want === "yes");
-  const found = books.filter((b) => {
-    if (!match(b.bought, bought) || !match(b.read, read)) return false;
-    if (!terms.length) return true;
-    const fields = [b.title, b.yomi, b.author, b.publisher, b.memo].map(normalize);
-    return terms.every((t) => fields.some((f) => f.includes(t)));
-  });
+const STATES = {
+  all: () => true,
+  unbought: (b) => !b.bought,
+  unread: (b) => !b.read,
+  waiting: (b) => b.bought && !b.read,
+  read: (b) => b.read,
+};
+
+// hits は探した言葉を含む本、maybe は誤字とみなせば当てはまる本
+export function selectBooks(books, { query = "", state = "all", sort = "new" } = {}) {
   const ja = new Intl.Collator("ja", { numeric: true });
-  const key = (b) => b.yomi || b.title;
+  const title = (b) => b.yomi || b.title;
+  const author = (b) => b.authorYomi || b.author;
   const order = {
     new: (a, b) => b.createdAt - a.createdAt,
-    title: (a, b) => ja.compare(key(a), key(b)),
+    title: (a, b) => ja.compare(title(a), title(b)),
     // 著者のない本は最後に置く
-    author: (a, b) => !a.author - !b.author || ja.compare(a.author, b.author) || ja.compare(key(a), key(b)),
+    author: (a, b) => !a.author - !b.author || ja.compare(author(a), author(b)) || ja.compare(title(a), title(b)),
   };
-  return found.sort(order[sort] ?? order.new);
+  const pool = books.filter(STATES[state] ?? STATES.all).sort(order[sort] ?? order.new);
+  const terms = String(query).normalize("NFKC").split(/\s+/).map(loose).filter(Boolean);
+  if (!terms.length) return { hits: pool, maybe: [] };
+  const hits = [];
+  const maybe = [];
+  for (const b of pool) {
+    const fields = [b.title, b.yomi, b.author, b.authorYomi, b.memo].map(loose);
+    if (terms.every((t) => fields.some((f) => f.includes(t)))) hits.push(b);
+    else if (terms.every((t) => fields.some((f) => distance(t, f) <= allowed(t)))) maybe.push(b);
+  }
+  return { hits, maybe };
 }
 
 // 同じ題名で、著者が同じかどちらかが空なら同じ本とみなす
@@ -94,41 +138,6 @@ export function parseLines(text) {
   return result;
 }
 
-export function parseBackup(text) {
-  let data;
-  try {
-    data = JSON.parse(String(text).replace(/^\uFEFF/, ""));
-  } catch {
-    throw new Error("バックアップのファイルではないようです。");
-  }
-  if (data?.app !== "reading-list" || !Array.isArray(data.books)) {
-    throw new Error("バックアップのファイルではないようです。");
-  }
-  return data.books.filter((b) => b && typeof b === "object").map((b) => makeBook(b)).filter((b) => b.title);
-}
-
-export function makeBackup(books, now = Date.now()) {
-  return JSON.stringify({ app: "reading-list", version: 1, savedAt: new Date(now).toISOString(), books }, null, 1);
-}
-
-// 今ある本は消さない。同じ本は、後から直した方を残す
-export function mergeBooks(current, incoming) {
-  const map = new Map(current.map((b) => [b.id, b]));
-  let added = 0;
-  let updated = 0;
-  for (const b of incoming) {
-    const old = map.get(b.id);
-    if (!old) {
-      map.set(b.id, b);
-      added++;
-    } else if (b.updatedAt > old.updatedAt) {
-      map.set(b.id, b);
-      updated++;
-    }
-  }
-  return { books: [...map.values()], added, updated };
-}
-
 // 「宮部, みゆき, 1960-」→「宮部みゆき」、「Christie, Agatha, 1890-1976」→「Agatha Christie」
 export function cleanAuthor(name) {
   const parts = String(name ?? "")
@@ -139,36 +148,74 @@ export function cleanAuthor(name) {
   return /^[\u0000-\u024F\s]+$/.test(parts.join("")) ? `${parts[1]} ${parts[0]}` : parts.join("");
 }
 
-export function searchUrl({ title = "", author = "", keyword = "", from = "" }) {
-  const p = new URLSearchParams({ mediatype: "books", dpid: "iss-ndl-opac", cnt: "60" });
-  if (title.trim()) p.set("title", title.trim());
-  if (author.trim()) p.set("creator", author.trim());
-  if (keyword.trim()) p.set("any", keyword.trim());
-  if (/^\d{4}$/.test(from)) p.set("from", from);
+export function searchUrl({ title = "", author = "" }) {
+  const p = new URLSearchParams({ mediatype: "books", dpid: "iss-ndl-opac", cnt: "200" });
+  if (title) p.set("title", title);
+  if (author) p.set("creator", author);
   return `https://ndlsearch.ndl.go.jp/api/opensearch?${p}`;
 }
 
-// 版違いを1件にまとめ、探した題名に近い順、新しい順に並べる
-export function arrangeResults(items, title = "") {
-  const seen = new Map();
-  for (const it of items) {
-    if (!it.title) continue;
-    const key = `${normalize(it.title)}|${normalize(it.author)}`;
-    const old = seen.get(key);
-    if (!old || it.year > old.year) seen.set(key, it);
-  }
-  const want = normalize(title);
-  const rank = (it) => {
-    if (!want) return 0;
-    const t = normalize(it.title);
-    const y = normalize(it.yomi);
-    if (t === want || y === want) return 0;
-    if (t.startsWith(want) || y.startsWith(want)) return 1;
-    return t.includes(want) || y.includes(want) ? 2 : 3;
-  };
-  return [...seen.values()].sort((a, b) => rank(a) - rank(b) || b.year.localeCompare(a.year));
+// 語を前後に分ける。誤字が1か所なら、どちらかは正しい
+function halves(text) {
+  const c = [...text.replace(/[\s\u3000]/g, "")];
+  if (c.length < 3) return [];
+  const n = Math.max(2, Math.ceil(c.length / 2));
+  return [c.slice(0, n).join(""), c.slice(-n).join("")];
 }
 
-export function requestText(wish) {
-  return `【本さがしのお願い】\n${wish.trim()}\n\n※見つかった本は「題名 / 著者 / ひとこと」の形で、1行に1冊ずつ送ってください。`;
+// 国会図書館に尋ねる条件を、試す順に並べる。近い本が十分に見つかるまで先へ進む
+export function searchPlans({ title, author }) {
+  if (title && author) return [{ title, author }, { author }, { title }];
+  if (title) return [{ title }, ...halves(title).map((h) => ({ title: h }))];
+  if (author) return [{ author }, ...halves(author).map((h) => ({ author: h }))];
+  return [];
+}
+
+// 2以上は探した言葉を含む。1未満は近さで、0に近いほど遠い
+export function closeness(want, names) {
+  const w = loose(want);
+  if (!w) return 0;
+  return Math.max(...names.map((name) => {
+    const main = loose(String(name ?? "").split(/ [:=;] /)[0]);
+    const all = loose(name);
+    if (!all) return 0;
+    if (main === w) return 4;
+    if (all.startsWith(w)) return 3;
+    if (all.includes(w)) return 2;
+    // 短い題名が長い言葉の一部なだけのときは、足りない分も違いに数える
+    const gap = Math.max(0, [...w].length - [...all].length);
+    return 1 - Math.max(distance(w, all), gap) / [...w].length;
+  }));
+}
+
+const NEAR = 0.6;
+const PLENTY = 10;
+
+// 版違いを1件にまとめ、近い順に並べる
+//   items: 近い本  rest: 全部  found: 言葉を含む本があるか  enough: これ以上探さなくてよいか
+export function arrange(items, { title = "", author = "" }) {
+  const japanese = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+  const seen = new Set();
+  const rows = [];
+  for (const it of items) {
+    const key = `${normalize(it.title)}|${normalize(it.author)}`;
+    if (!it.title || seen.has(key)) continue;
+    seen.add(key);
+    if (japanese.test(title + author) && !japanese.test(it.title)) continue;
+    const t = title ? closeness(title, [it.title, it.yomi]) : null;
+    const a = author ? closeness(author, [it.author, it.authorYomi]) : null;
+    const extra = title ? Math.abs(loose(it.title).length - loose(title).length) : 0;
+    rows.push({ it, main: t ?? a ?? 0, sub: t === null ? 0 : a ?? 0, extra });
+  }
+  rows.sort((x, y) => y.main - x.main || y.sub - x.sub || x.extra - y.extra || y.it.year.localeCompare(x.it.year));
+  const near = rows.filter((r) => r.main >= NEAR);
+  const best = near[0]?.main ?? 0;
+  // 英語で探して日本語の題名が見つかったときは近さを測れないので、見つかったもので足りるとする
+  const latin = /^[\x20-\x7e]+$/.test(title || author);
+  return {
+    items: near.map((r) => r.it),
+    rest: rows.map((r) => r.it),
+    found: best >= 2,
+    enough: best === 4 || near.length >= PLENTY || (latin && rows.length > 0),
+  };
 }

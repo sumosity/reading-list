@@ -4,46 +4,56 @@ import * as c from "../docs/core.js";
 
 const book = (o) => c.makeBook({ title: "x", ...o }, 1000);
 
-test("検索はかな・全角半角・空白の違いを無視する", () => {
-  const books = [
-    book({ title: "ノルウェイの森", author: "村上春樹" }),
-    book({ title: "火車", yomi: "カシャ", author: "宮部みゆき", memo: "図書館で見た" }),
-    book({ title: "1Q84", author: "村上春樹" }),
-  ];
-  const titles = (q) => c.selectBooks(books, { query: q }).map((b) => b.title);
-  assert.deepEqual(titles("のるうぇい"), ["ノルウェイの森"]);
-  assert.deepEqual(titles("かしゃ"), ["火車"]);
-  assert.deepEqual(titles("1q84"), ["1Q84"]);
-  assert.deepEqual(titles("村上 春樹").length, 2);
-  assert.deepEqual(titles("村上　森"), ["ノルウェイの森"]);
-  assert.deepEqual(titles("図書館"), ["火車"]);
-  assert.deepEqual(titles("・").length, 3);
-  assert.deepEqual(titles("ない本"), []);
+const books = [
+  book({ title: "ノルウェイの森", author: "村上春樹" }),
+  book({ title: "火車", yomi: "カシャ", author: "宮部みゆき", authorYomi: "ミヤベミユキ", memo: "図書館で見た" }),
+  book({ title: "1Q84", author: "村上春樹" }),
+  book({ title: "白夜行", author: "東野圭吾" }),
+  book({ title: "西遊記", author: "齋藤健" }),
+];
+const find = (query) => {
+  const r = c.selectBooks(books, { query });
+  return [r.hits, r.maybe].map((l) => l.map((b) => b.title));
+};
+
+test("表記の違いがあっても見つける", () => {
+  for (const q of ["のるうぇい", "ノルウエイ", "ﾉﾙｳｪｲ"]) assert.deepEqual(find(q)[0], ["ノルウェイの森"], q);
+  for (const q of ["かしゃ", "カシヤ", "みやべ", "図書館"]) assert.deepEqual(find(q)[0], ["火車"], q);
+  assert.deepEqual(find("1q84")[0], ["1Q84"]);
+  assert.deepEqual(find("村上　森")[0], ["ノルウェイの森"]);
+  assert.deepEqual(find("斎藤")[0], ["西遊記"]);
+  assert.equal(find("・")[0].length, books.length);
 });
 
-test("買った・読んだで絞り込む", () => {
-  const books = [
-    book({ title: "a" }),
-    book({ title: "b", bought: true }),
-    book({ title: "c", bought: true, read: true }),
-  ];
-  const titles = (f) => c.selectBooks(books, { sort: "title", ...f }).map((b) => b.title).join("");
-  assert.equal(titles({ bought: "no" }), "a");
-  assert.equal(titles({ bought: "yes", read: "no" }), "b");
-  assert.equal(titles({ read: "yes" }), "c");
-  assert.equal(titles({}), "abc");
+test("少しの誤字は「もしかして」に出す", () => {
+  assert.deepEqual(find("白夜光"), [[], ["白夜行"]]);
+  assert.deepEqual(find("東野圭悟"), [[], ["白夜行"]]);
+  assert.deepEqual(find("ノルウェーの森"), [[], ["ノルウェイの森"]]);
+  assert.deepEqual(find("みやべみゆい"), [[], ["火車"]]);
+  assert.deepEqual(find("ない本"), [[], []]);
+  assert.deepEqual(find("火星"), [[], []]);
 });
 
-test("並べ替え", () => {
-  const books = [
+test("違いの数", () => {
+  assert.equal(c.distance("abc", "xxabcxx"), 0);
+  assert.equal(c.distance("abc", "xxabxx"), 1);
+  assert.equal(c.distance("abcd", "abxcd"), 1);
+  assert.equal(c.distance("abc", ""), 3);
+});
+
+test("絞り込みと並べ替え", () => {
+  const list = [
     book({ title: "い", author: "", createdAt: 1 }),
-    book({ title: "あ", author: "う", createdAt: 3 }),
-    book({ title: "う", author: "あ", createdAt: 2 }),
+    book({ title: "あ", author: "う", createdAt: 3, bought: true }),
+    book({ title: "う", author: "あ", createdAt: 2, bought: true, read: true }),
   ];
-  const order = (sort) => c.selectBooks(books, { sort }).map((b) => b.title).join("");
-  assert.equal(order("new"), "あうい");
-  assert.equal(order("title"), "あいう");
-  assert.equal(order("author"), "うあい");
+  const t = (o) => c.selectBooks(list, o).hits.map((b) => b.title).join("");
+  assert.equal(t({ state: "unbought" }), "い");
+  assert.equal(t({ state: "unread" }), "あい");
+  assert.equal(t({ state: "waiting" }), "あ");
+  assert.equal(t({ state: "read" }), "う");
+  assert.equal(t({ sort: "title" }), "あいう");
+  assert.equal(t({ sort: "author" }), "うあい");
 });
 
 test("メモ帳の行を題名として読む", () => {
@@ -70,22 +80,6 @@ test("同じ本を見つける", () => {
   assert.equal(c.findSame(books, { title: "", author: "" }), undefined);
 });
 
-test("バックアップを書いて読むと元に戻る", () => {
-  const books = [book({ title: "火車", memo: "改行\nあり", bought: true })];
-  assert.deepEqual(c.parseBackup("\uFEFF" + c.makeBackup(books)), books);
-  assert.throws(() => c.parseBackup("火車"), /バックアップ/);
-  assert.throws(() => c.parseBackup('{"books":[]}'), /バックアップ/);
-  assert.throws(() => c.parseBackup("null"), /バックアップ/);
-});
-
-test("読み込みで今の本を消さず、新しい方を残す", () => {
-  const now = [book({ id: "a", title: "今", updatedAt: 5 }), book({ id: "b", title: "今だけ" })];
-  const old = [book({ id: "a", title: "昔", updatedAt: 1 }), book({ id: "c", title: "追加" })];
-  const r = c.mergeBooks(now, old);
-  assert.deepEqual(r.books.map((b) => b.title), ["今", "今だけ", "追加"]);
-  assert.deepEqual([r.added, r.updated], [1, 0]);
-});
-
 test("著者名を読みやすくする", () => {
   assert.equal(c.cleanAuthor("東野, 圭吾, 1958-"), "東野圭吾");
   assert.equal(c.cleanAuthor("宮部／みゆき"), "宮部みゆき");
@@ -94,17 +88,39 @@ test("著者名を読みやすくする", () => {
   assert.equal(c.cleanAuthor(""), "");
 });
 
-test("検索結果は版違いをまとめ、題名が近い順にする", () => {
-  const it = (title, year, yomi = "") => ({ title, year, yomi, author: "村上春樹" });
-  const r = c.arrangeResults(
-    [it("森の話", "2020"), it("ノルウェイの森 上", "2004"), it("ノルウェイの森", "1987"), it("ノルウェイの森", "2010")],
-    "ノルウェイの森",
+const it = (title, author = "", yomi = "", year = "2000") => ({ title, author, yomi, authorYomi: "", year });
+const titles = (r) => r.items.map((x) => x.title);
+
+test("候補は近い順に並べ、関係の薄い本を除く", () => {
+  const r = c.arrange(
+    [it("映画の話"), it("ノルウェイの森を読む"), it("新・ノルウェイの森"), it("ノルウェイの森"), it("ノルウェイの森"), it("Norwegian wood")],
+    { title: "ノルウエイの森" },
   );
-  assert.deepEqual(r.map((x) => `${x.title}${x.year}`), ["ノルウェイの森2010", "ノルウェイの森 上2004", "森の話2020"]);
+  assert.deepEqual(titles(r), ["ノルウェイの森", "ノルウェイの森を読む", "新・ノルウェイの森"]);
+  assert.ok(r.found && r.enough);
 });
 
-test("検索のURLは入力した条件だけを含む", () => {
-  const p = new URL(c.searchUrl({ title: " 火車&x=1 ", from: "20" })).searchParams;
+test("誤字のある題名でも候補に出す", () => {
+  const near = (title, want) => c.arrange([it("別の本"), it(title)], { title: want });
+  for (const [title, want] of [["白夜行", "白夜光"], ["世界の中心で、愛をさけぶ", "世界の中心で愛を叫ぶ"], ["容疑者Xの献身", "容疑者エックスの献身"]]) {
+    const r = near(title, want);
+    assert.deepEqual(titles(r), [title], want);
+    assert.ok(!r.found && !r.enough);
+  }
+});
+
+test("著者だけでも、英語でも探せる", () => {
+  assert.deepEqual(titles(c.arrange([it("A本", "東野圭吾"), it("B本", "別の人")], { author: "東野圭悟" })), ["A本"]);
+  const r = c.arrange([it("ハリー・ポッターと賢者の石")], { title: "Harry Potter" });
+  assert.deepEqual([r.items.length, r.rest.length, r.enough], [0, 1, true]);
+});
+
+test("尋ねる条件は多くても3つ", () => {
+  assert.deepEqual(c.searchPlans({ title: "白夜光", author: "" }).map((p) => p.title), ["白夜光", "白夜", "夜光"]);
+  assert.deepEqual(c.searchPlans({ title: "", author: "東野圭悟" }).map((p) => p.author), ["東野圭悟", "東野", "圭悟"]);
+  assert.equal(c.searchPlans({ title: "a", author: "b" }).length, 3);
+  assert.deepEqual(c.searchPlans({ title: "", author: "" }), []);
+  const p = new URL(c.searchUrl({ title: "火車&x=1" })).searchParams;
   assert.equal(p.get("title"), "火車&x=1");
-  assert.equal(p.has("x") || p.has("creator") || p.has("any") || p.has("from"), false);
+  assert.equal(p.has("x") || p.has("creator"), false);
 });
