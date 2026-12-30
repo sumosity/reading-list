@@ -27,18 +27,23 @@ export function loose(text) {
   return normalize(text).replace(/ー/g, "").replace(/./gu, (c) => SMALL[c] ?? VARIANTS.get(c) ?? c);
 }
 
-// 「ケイ」と「ケー」、「コウ」と「コー」の違いもそろえる
+// 「ケイ」と「ケー」、「コウ」と「コー」、「シャル」と「シュアル」、「ダイヤ」と「ダイア」、「ヴァ」と「バ」の違いもそろえる
 export function sound(text) {
   return loose(text)
+    .replace(/ブ([アイエオ])/g, (_, v) => ({ ア: "バ", イ: "ビ", エ: "ベ", オ: "ボ" })[v])
+    .replace(/([シチジ])ユア/g, "$1ヤ")
+    .replace(/イヤ/g, "イア")
     .replace(/([エケセテネヘメレゲゼデベペ])イ/g, "$1")
     .replace(/([オコソトノホモヨロゴゾドボポ])ウ/g, "$1");
 }
 
-// 「ノルウェー」→「ノルウェイ」、「ノルウェイ」→「ノルウェー」。違いがなければ空
-function swapLong(text) {
-  const kana = /([エェケセテネヘメレゲゼデベペ])([ーイ])/g;
-  const swapped = text.normalize("NFKC").replace(kana, (_, e, long) => e + (long === "ー" ? "イ" : "ー"));
-  return swapped === text.normalize("NFKC") ? "" : swapped;
+// 「ノルウェー」と「ノルウェイ」、「セクシャル」と「セクシュアル」のように、書き方を入れ替えた題名を返す
+function respell(text) {
+  const plain = text.normalize("NFKC");
+  return [
+    plain.replace(/([エェケセテネヘメレゲゼデベペ])([ーイ])/g, (_, e, long) => e + (long === "ー" ? "イ" : "ー")),
+    plain.replace(/([シチジ])(ュア|ャ(?=[ルリ]))/g, (_, s, a) => s + (a === "ャ" ? "ュア" : "ャ")),
+  ].filter((t) => t !== plain);
 }
 
 // text の中で word に最も近い部分との違いの数(1文字の置き換え・抜け・余分を1とする)
@@ -328,10 +333,10 @@ export function titleParts(title) {
 // 同じ題名の本を、著者ごとに1冊ずつ返す。登録した本の著者（own）、小説、版の多い順に並べる
 export function sameBooks(items, title, own = []) {
   const mine = new Set(own.map(sound));
-  const want = loose(withoutVolume(title));
+  const want = sound(withoutVolume(title));
   const authors = new Map();
   for (const it of items) {
-    if (!it.author || loose(withoutVolume(it.title.split(/ [:=;] /)[0])) !== want) continue;
+    if (!it.author || sound(withoutVolume(it.title.split(/ [:=;] /)[0])) !== want) continue;
     const key = sound(it.author);
     const old = authors.get(key);
     const story = formOf(it.ndc).endsWith("小説");
@@ -348,7 +353,7 @@ export function sameBooks(items, title, own = []) {
 export function searchPlans({ title, author }) {
   if (title && author) return [{ title, author }, { title }, ...halves(title).map((h) => ({ title: h, author }))];
   const parts = titleParts(title);
-  if (title) return [title, swapLong(title), ...(parts.length ? parts.slice(0, 2) : halves(title))].filter(Boolean).map((t) => ({ title: t }));
+  if (title) return [title, ...respell(title), ...(parts.length ? parts.slice(0, 2) : halves(title))].slice(0, 4).map((t) => ({ title: t }));
   if (author) return [{ author }, ...halves(author).map((h) => ({ author: h }))];
   return [];
 }

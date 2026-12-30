@@ -71,6 +71,9 @@ form { display: grid; gap: .8rem; }
 label { display: block; font-size: .85rem; color: var(--sub); }
 label input, label textarea { margin-top: .15rem; font-size: 1.0625rem; color: var(--ink); }
 .row { display: flex; align-items: center; justify-content: space-between; }
+.with { display: flex; align-items: end; gap: .8rem; }
+.with label { flex: 1; }
+.with .link { flex: none; min-height: 2.75rem; }
 .btn { min-height: 2.6rem; padding: 0 1.3rem; border: 1px solid var(--ink); border-radius: .5rem; }
 .btn:disabled { color: var(--sub); border-color: var(--line); cursor: default; }
 .link { min-height: 2.6rem; padding: 0; color: var(--sub); text-decoration: underline; text-underline-offset: .2em; }

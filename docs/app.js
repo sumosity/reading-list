@@ -314,6 +314,18 @@ $("edit-form").onsubmit = (e) => {
   e.preventDefault();
   $("edit").close();
 };
+// トーストは編集の画面の後ろに隠れるので、ボタンの文字で知らせる
+$("e-copy").onclick = async () => {
+  const text = $("e-title").value.trim();
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    $("e-title").select();
+    document.execCommand("copy");
+  }
+  $("e-copy").textContent = "コピーしました";
+  setTimeout(() => { $("e-copy").textContent = "コピー"; }, 1500);
+};
 $("e-close").onclick = () => $("edit").close();
 $("edit").onclick = (e) => e.target === $("edit") && $("edit").close();
 $("e-delete").onclick = () => {
@@ -801,7 +813,12 @@ function lookUpRow(row, cuts = []) {
       const own = ownAuthors(row);
       const typed = plan.author ? plan.title : title;
       const same = sameBooks(found, typed, own);
-      if (same.length) return put(typed, same);
+      if (same.length) {
+        // 書き方が違うときは、本の題名に直す
+        const real = withoutVolume(same[0].title.split(/ [:=;] /)[0]);
+        const isTyped = withoutVolume(typed) !== typed || normalize(real) === normalize(typed);
+        return put(isTyped ? typed : real, same);
+      }
       // 副題を除いた題名は、著者が1人に決まるときだけ使う
       const short = parts.includes(plan.title) ? sameBooks(found, plan.title, own) : [];
       if (short.length === 1) return put(title, short);

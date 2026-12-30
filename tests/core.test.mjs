@@ -139,6 +139,10 @@ test("尋ねる条件は多くても4つ", () => {
   assert.deepEqual(c.searchPlans({ title: "", author: "東野圭悟" }).map((p) => p.author), ["東野圭悟", "東野", "圭悟"]);
   assert.deepEqual(c.searchPlans({ title: "ノルウェーの森", author: "" }).map((p) => p.title), ["ノルウェーの森", "ノルウェイの森", "ノルウェ", "ェーの森"]);
   assert.deepEqual(c.searchPlans({ title: "白夜光", author: "東野" }).map((p) => [p.title, p.author]), [["白夜光", "東野"], ["白夜光", undefined], ["白夜", "東野"], ["夜光", "東野"]]);
+  assert.deepEqual(c.searchPlans({ title: "オムニセクシャル", author: "" }).map((p) => p.title), ["オムニセクシャル", "オムニセクシュアル", "オムニセ", "クシャル"]);
+  assert.equal(c.searchPlans({ title: "カジュアルなヘイル", author: "" }).length, 4);
+  for (const [a, b] of [["セクシャル", "セクシュアル"], ["ヴァイオリン", "バイオリン"], ["ダイヤ", "ダイア"], ["オリーヴ", "オリーブ"]]) assert.equal(c.sound(a), c.sound(b), a);
+  assert.equal(c.sameBooks([{ title: "オムニセクシュアル : 傑作選", author: "甲", ndc: "" }], "オムニセクシャル").length, 1);
   assert.deepEqual(c.searchPlans({ title: "", author: "" }), []);
   const p = new URL(c.searchUrl({ title: "火車&x=1" })).searchParams;
   assert.equal(p.get("title"), "火車&x=1");

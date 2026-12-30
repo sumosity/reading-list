@@ -321,6 +321,10 @@ def main():
 
         # 編集と削除
         page.locator("#list .name", has_text="告白").click()
+        page.evaluate("navigator.clipboard.writeText = async (t) => { window.copied = t; }")
+        page.locator("#e-copy").click()
+        expect(page.locator("#e-copy")).to_have_text("コピーしました")
+        assert page.evaluate("window.copied") == "告白"
         chip = page.locator("#e-genres").get_by_role("button", name="青春")
         expect(page.locator("#e-genres [aria-pressed=true]")).to_have_text(["ミステリー", "日本の小説"])
         chip.click()

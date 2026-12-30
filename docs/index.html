@@ -106,7 +106,10 @@
 
 <dialog id="edit" aria-label="本の編集">
   <form id="edit-form">
-    <label>タイトル<input id="e-title" autocomplete="off"></label>
+    <div class="with">
+      <label>タイトル<input id="e-title" autocomplete="off"></label>
+      <button id="e-copy" class="link" type="button">コピー</button>
+    </div>
     <label>著者（任意）<input id="e-author" autocomplete="off"></label>
     <fieldset id="e-genres"><legend>ジャンル</legend></fieldset>
     <label>メモ<textarea id="e-memo" rows="3"></textarea></label>
