@@ -70,6 +70,7 @@ def main():
         for r in wiki[part]:
             wiki_work[fold(r["author"]), fold(r["title"])] |= genres(r["genre"], G.WIKIDATA)
     hand = {fold(k): v for k, v in G.BY_AUTHOR.items()}
+    adult = {fold(a) for a in G.ADULT_AUTHORS.split()}
 
     works, names, seen, skipped = {}, collections.defaultdict(collections.Counter), set(), collections.Counter()
     for line in (src / "books.jsonl").open(encoding="utf-8"):
@@ -84,7 +85,7 @@ def main():
         text = " ".join([b["t"], *b["s"]])
         who = person(b)
         reason = ("分類" if not form else "日本語以外" if b["l"] != "jpn" or not JAPANESE.search(b["t"]) and not re.search(r"\w", b["t"])
-                  else "漫画" if "漫画" in b["g"] else "大人向け" if G.ADULT.search(text + b["p"]) else "著者なし" if not who and form != "料理" else "")
+                  else "漫画" if "漫画" in b["g"] else "大人向け" if G.ADULT.search(text + b["p"]) or who and fold(who[1]) in adult else "著者なし" if not who and form != "料理" else "")
         if reason:
             skipped[reason] += 1
             continue
