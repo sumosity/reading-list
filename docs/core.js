@@ -232,18 +232,28 @@ function halves(text) {
   return [c.slice(0, n).join(""), c.slice(-n).join("")];
 }
 
+// 「題名 副題」を空白や波線で分ける。書誌に副題がない本を、題名だけで見つけるために使う。長い順に並べる
+export function titleParts(title) {
+  const parts = title.normalize("NFKC").split(/[\s:~〜]+/).filter((p) => [...loose(p)].length >= 3);
+  return parts.length > 1 || (parts.length && loose(parts[0]) !== loose(title)) ? parts.sort((a, b) => b.length - a.length) : [];
+}
+
 // 国会図書館に尋ねる条件を、試す順に並べる。近い本が十分に見つかるまで先へ進む
 export function searchPlans({ title, author }) {
   if (title && author) return [{ title, author }, { title }, ...halves(title).map((h) => ({ title: h, author }))];
-  if (title) return [title, swapLong(title), ...halves(title)].filter(Boolean).map((t) => ({ title: t }));
+  const parts = titleParts(title);
+  if (title) return [title, swapLong(title), ...(parts.length ? parts.slice(0, 2) : halves(title))].filter(Boolean).map((t) => ({ title: t }));
   if (author) return [{ author }, ...halves(author).map((h) => ({ author: h }))];
   return [];
 }
 
 // 2以上は探した言葉を含む。1未満は近さで、0に近いほど遠い
 export function closeness(want, names) {
-  return Math.max(measure(want, names, loose), measure(want, names, sound));
+  const near = Math.max(measure(want, names, loose), measure(want, names, sound));
+  // 副題まで入れたときは、題名だけの一致も近いとみなす
+  return near < PART && titleParts(want).some((p) => names.some((n) => sound(n) === sound(p))) ? PART : near;
 }
+export const PART = 1.5;
 
 function measure(want, names, even) {
   const w = even(want);

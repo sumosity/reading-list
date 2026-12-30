@@ -26,6 +26,14 @@ test("巻の付いた題名は、巻を付けたまま見つける", () => {
   assert.deepEqual(find({ title: "ひみつ2" }), ["秘密 2/東野圭吾"]);
 });
 
+test("副題まで入れても、題名だけで登録された本を見つける", () => {
+  assert.deepEqual(find({ title: "白夜行 雪のなかの二人" }), ["白夜行/東野圭吾"]);
+  assert.deepEqual(linkBook(lib, { title: "白夜行 雪のなかの二人", author: "東野圭吾" }).genres, ["ミステリー", "日本の小説"]);
+  assert.equal(linkBook(lib, { title: "白夜行 雪のなかの二人", author: "" }), null);
+  const near = arrange([{ title: "キッチン常夜灯 [2]", author: "", yomi: "", authorYomi: "", year: "" }, { title: "キッチン常夜灯", author: "", yomi: "", authorYomi: "", year: "" }], { title: "キッチン常夜灯 真夜中のクロックムッシュ" });
+  assert.equal(near.items[0].title, "キッチン常夜灯");
+});
+
 test("著者とジャンルで探す。版の多い本を先にする", () => {
   assert.deepEqual(find({ author: "東野圭悟" }), ["秘密/東野圭吾", "白夜行/東野圭吾"]);
   assert.deepEqual(find({ author: "クリスティ" }), ["そして誰もいなくなった/アガサ・クリスティー"]);

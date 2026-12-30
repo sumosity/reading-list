@@ -1,6 +1,6 @@
 // 同梱の本データを読み、探す。形式は tools/build_db.py を参照
 
-import { GENRES, distance, formOf, sound, withoutVolume } from "./core.js";
+import { GENRES, PART, distance, formOf, sound, titleParts, withoutVolume } from "./core.js";
 
 const NEAR = 0.6;
 
@@ -59,6 +59,7 @@ export function searchLibrary(lib, { title = "", author = "", genre = "" }, limi
   // 本データは巻を分けていないので、「題名 2」は「題名」に当て、巻を付けて返す
   const [, name = "", volume = ""] = title.normalize("NFKC").trim().match(/^(.*?)\s*([上中下]|\d{1,3})巻?$/) ?? [];
   const base = sound(name);
+  const parts = titleParts(title).map(sound);
   const bit = genre ? 1 << lib.order.indexOf(genre) : 0;
   const fits = (w) => !genre || parseInt(w.bits, 16) & bit;
   const nearness = new Map();
@@ -72,7 +73,8 @@ export function searchLibrary(lib, { title = "", author = "", genre = "" }, limi
     for (const w of lib.works) {
       if (!fits(w)) continue;
       const isVolume = base && w.keys.includes(base);
-      const main = isVolume ? 4 : score(t, letters, w.keys);
+      let main = isVolume ? 4 : score(t, letters, w.keys);
+      if (main < PART && parts.some((p) => w.keys.includes(p))) main = PART;
       if (main >= NEAR) rows.push({ w, main, volume: isVolume && !w.keys.includes(t) ? volume : "", sub: nearness.get(w.author) ?? 0, extra: Math.abs(w.keys[0].length - letters.length) });
     }
   } else {
@@ -96,7 +98,9 @@ export function linkBook(lib, { title, author }) {
   const a = sound(author);
   if (!t) return null;
   const same = lib.works.filter((w) => w.keys[0] === t);
-  const hit = a ? same.find((w) => w.author.keys.includes(a)) : same.length === 1 && [...t].length > 2 ? same[0] : null;
+  const byAuthor = (w) => w.author.keys.includes(a);
+  const parts = a ? titleParts(title).map(sound) : [];
+  const hit = a ? same.find(byAuthor) ?? lib.works.find((w) => parts.includes(w.keys[0]) && byAuthor(w)) : same.length === 1 && [...t].length > 2 ? same[0] : null;
   return hit ? toItem(lib, hit) : null;
 }
 
