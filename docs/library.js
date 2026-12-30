@@ -1,6 +1,6 @@
 // 同梱の本データを読み、探す。形式は tools/build_db.py を参照
 
-import { GENRES, distance, formOf, sound } from "./core.js";
+import { GENRES, distance, formOf, sound, withoutVolume } from "./core.js";
 
 const NEAR = 0.6;
 
@@ -17,9 +17,9 @@ export function parseLibrary(text) {
   for (const line of lines.slice(1)) {
     if (!line) continue;
     const [a, b, c, d] = line.split("\t");
-    if (a.startsWith("#") && d === undefined) {
+    if (a.startsWith("#") && !/^\d+$/.test(d)) {
       const name = a.slice(1);
-      authors.push({ name, yomi: b, genres: names(order, c), keys: [sound(name), sound(b)], works: [] });
+      authors.push({ name, yomi: b, genres: names(order, c), keys: [sound(name), sound(b), sound(d)], works: [] });
     } else if (authors.length) {
       const author = authors.at(-1);
       const work = { title: a, yomi: b, bits: c, count: Number(d) || 1, author, keys: [sound(a), sound(b)] };
@@ -85,7 +85,7 @@ export function searchLibrary(lib, { title = "", author = "", genre = "" }, limi
 
 // 登録した本に当たるものを返す。著者がないときは、同じ題名が1つだけの場合に限る
 export function linkBook(lib, { title, author }) {
-  const t = sound(title);
+  const t = sound(withoutVolume(title));
   const a = sound(author);
   if (!t) return null;
   const same = lib.works.filter((w) => w.keys[0] === t);
@@ -94,10 +94,14 @@ export function linkBook(lib, { title, author }) {
 }
 
 // 本データにない本のジャンルを、分類番号と著者から付ける
-export function guessGenres(lib, { title, author, ndc = "" }) {
+const SERIES = [["ミステリー", /ミステリ|推理|Mystery/i], ["SF", /SF/], ["ホラー", /ホラー/], ["時代・歴史", /時代|歴史/], ["ファンタジー", /ファンタジ|FT/], ["恋愛", /ロマンス|ハーレクイン/]];
+
+export function guessGenres(lib, { title, author, ndc = "", series = "" }) {
   const hit = linkBook(lib, { title, author });
   if (hit) return hit.genres;
   const form = formOf(ndc);
-  const known = !form || form.endsWith("小説") ? lib.authors.find((x) => author && x.keys[0] === sound(author))?.genres ?? [] : [];
+  const story = !form || form.endsWith("小説");
+  const known = [...((story && author && lib.authors.find((x) => x.keys.includes(sound(author)))?.genres) || [])];
+  if (story) known.push(...SERIES.filter(([, words]) => words.test(series)).map(([g]) => g));
   return GENRES.filter((g) => g === form || (g === "料理" && form === "お菓子・パン") || known.includes(g));
 }

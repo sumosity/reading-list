@@ -142,6 +142,15 @@ def main():
         shot("browse")
         page.locator("#a-author").fill("")
 
+        # まとめて登録から戻ると、候補が出直す
+        page.locator("#a-title").fill("ひみつ")
+        expect(page.locator("#s-list li")).to_have_count(1)
+        page.locator("#to-bulk").click()
+        expect(page.locator("#s-list li")).to_have_count(0)
+        page.locator("#b-back").click()
+        expect(page.locator("#s-list li")).to_have_count(1)
+        page.locator("#a-title").fill("")
+
         # 誤字のときは、分けて探し直す
         typo = "白夜光" if LIVE else "火事車"
         page.locator("#a-title").fill(typo)

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GENRES, choices, formOf, makeBook, selectBooks } from "../docs/core.js";
+import { GENRES, arrange, choices, formOf, makeBook, pickAuthor, selectBooks } from "../docs/core.js";
 import { guessGenres, linkBook, parseLibrary, searchLibrary } from "../docs/library.js";
 
 const lib = parseLibrary(readFileSync(new URL("books.txt", import.meta.url), "utf8"));
@@ -42,6 +42,24 @@ test("本データにない本は、分類番号と著者からジャンルを�
   assert.deepEqual(guessGenres(lib, { title: "料理の本", author: "知らない人", ndc: "596" }), ["料理"]);
   assert.deepEqual(guessGenres(lib, { title: "パンの本", author: "", ndc: "596.63" }), ["料理", "お菓子・パン"]);
   assert.deepEqual(["913.6", "933.7", "929.13", "949.83", "911.1", "910.26", "210", "383.8"].map(formOf), ["日本の小説", "海外の小説", "海外の小説", "海外の小説", "詩歌", "", "", "料理"]);
+});
+
+test("英字の著者名を、本に書かれた日本語の名前に替える", () => {
+  assert.equal(pickAuthor("Weir, Andy, 1972-", "アンディ・ウィアー 著,小野田和子 訳"), "アンディ・ウィアー");
+  assert.equal(pickAuthor("Christie, Agatha, 1890-1976", "アガサ・クリスティー, ジョン・カラン 著,山本やよい 訳"), "アガサ・クリスティー");
+  assert.equal(pickAuthor("", "東宝ステラ 編集"), "東宝ステラ");
+  assert.equal(pickAuthor("東野, 圭吾, 1958-", "東野圭吾 [著]"), "東野圭吾");
+  assert.equal(pickAuthor("Weir, Andy", ""), "Andy Weir");
+  assert.equal(linkBook(lib, { title: "そして誰もいなくなった 上", author: "Agatha Christie" }).author, "アガサ・クリスティー");
+  assert.deepEqual(guessGenres(lib, { title: "別の本", author: "Agatha Christie", ndc: "933.7" }), ["ミステリー", "海外の小説"]);
+  assert.deepEqual(guessGenres(lib, { title: "別の本", author: "", ndc: "933.7", series: "ハヤカワ文庫 SF ; 2506" }), ["SF", "海外の小説"]);
+});
+
+test("上下巻の小説を、同じ題名の冊子より先に出し、版ごとのジャンルを合わせる", () => {
+  const x = (title, author, ndc, genres) => ({ title, author, ndc, genres, yomi: "", authorYomi: "", year: "2026" });
+  const r = arrange([x("メアリー", "東宝ステラ", "", []), x("メアリー 上", "ウィアー", "933.7", ["海外の小説"]), x("メアリー 上", "ウィアー", "933.7", ["SF", "海外の小説"])], { title: "メアリー" });
+  assert.deepEqual(r.items.map((i) => i.title), ["メアリー 上", "メアリー"]);
+  assert.deepEqual(r.items[0].genres, ["SF", "海外の小説"]);
 });
 
 test("一覧をジャンルと著者で絞り込む", () => {

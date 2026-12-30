@@ -36,7 +36,7 @@ def clean(name):
 
 
 def person(book):
-    """(まとめるための名前, 画面に出す名前, 読み)"""
+    """(まとめるための名前, 画面に出す名前, 読みか英字の名前)"""
     if not book["a"]:
         return None
     name, kana = book["a"][0]
@@ -47,7 +47,8 @@ def person(book):
     said = re.sub(r"[\[\]]", "", said).split(",")[0].strip()
     if not JAPANESE.search(said):
         return None
-    return joined, said, ""
+    parts = clean(name)
+    return joined, said, " ".join(reversed(parts)) if len(parts) == 2 else ""
 
 
 def genres(text, table):
@@ -152,11 +153,15 @@ def main():
     lines = [",".join(G.GENRES)]
     for group in groups.values():
         _, _, _, shown, kana, default, _, _ = group[0]
-        lines.append(f"#{shown}\t{kana}\t{bits(default)}")
+        latin = kana if re.match(r"^[\x20-\u024f]+$", kana) else ""
+        lines.append(f"#{shown}\t{'' if latin else kana}\t{bits(default)}" + (f"\t{latin}" if latin else ""))
         for n, _, _, _, _, _, w, tags in group:
             title = w["t"].most_common(1)[0][0]
             yomi = "" if fold(title) == fold(w["k"]) else w["k"]
             lines.append("\t".join([title.replace("\t", " "), yomi, bits(tags), str(n)]))
+    # 本がまだない作家も、国立国会図書館サーチの候補にジャンルを付けるために載せる
+    shown = {fold(g[0][3]) for g in groups.values()}
+    lines += [f"#{name}\t\t{bits(tags)}" for name, tags in G.BY_AUTHOR.items() if fold(name) not in shown]
     out = HERE.parent / "docs" / "data" / "books.txt"
     out.parent.mkdir(exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")

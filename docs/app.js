@@ -1,4 +1,4 @@
-import { GENRES, arrange, choices, cleanAuthor, findSame, makeBook, normalize, parseLines, searchPlans, searchUrl, selectBooks } from "./core.js";
+import { GENRES, arrange, choices, cleanAuthor, pickAuthor, findSame, makeBook, normalize, parseLines, searchPlans, searchUrl, selectBooks } from "./core.js";
 
 const KEY = "reading-list";
 const BROKEN = `${KEY}.broken-`;
@@ -116,9 +116,10 @@ function askLibrary(job, value) {
   });
 }
 
-// ジャンルを調べていない本を、本データの本と結び付ける
+// ジャンルが付いていないか足りない本を、本データの本と結び付ける。画面で直したジャンルは変えない
+const isLoose = (b) => !b.tagged && (b.genres?.length ?? 0) < 2;
 async function linkBooks() {
-  const asked = books.filter((b) => !b.genres).map(({ id, title, author }) => ({ id, title, author }));
+  const asked = books.filter(isLoose).map(({ id, title, author }) => ({ id, title, author }));
   if (!asked.length) return;
   const found = await askLibrary("link", asked);
   if (!found) return;
@@ -126,8 +127,10 @@ async function linkBooks() {
   asked.forEach((was, i) => {
     const hit = found[i];
     const now = books.find((b) => b.id === was.id);
-    if (!hit || !now || now.genres || now.title !== was.title || now.author !== was.author) return;
-    Object.assign(now, { genres: hit.genres, author: now.author || hit.author, yomi: hit.yomi || now.yomi, authorYomi: hit.authorYomi || now.authorYomi, looked: true });
+    if (!hit || !now || !isLoose(now) || now.title !== was.title || now.author !== was.author) return;
+    // 英字の著者名は、日本語の名前に替える
+    const author = /^[\x20-\u024f]*$/.test(now.author) ? hit.author : now.author;
+    Object.assign(now, { genres: hit.genres, author, yomi: hit.yomi || now.yomi, authorYomi: hit.authorYomi || now.authorYomi, looked: true });
     changed = true;
   });
   if (changed) save();
@@ -272,7 +275,7 @@ function drawGenres() {
 }
 $("e-genres").append(...GENRES.map((g) => el("button", { type: "button", textContent: g, onclick: () => {
   const chosen = books.find((b) => b.id === editing)?.genres ?? [];
-  updateBook(editing, { genres: GENRES.filter((x) => (x === g) !== chosen.includes(x)) });
+  updateBook(editing, { genres: GENRES.filter((x) => (x === g) !== chosen.includes(x)), tagged: true });
   drawGenres();
 } })));
 
@@ -330,10 +333,11 @@ async function askNdl(plan, signal) {
   const get = (node, tag) => node.getElementsByTagNameNS("*", tag)[0]?.textContent.trim() ?? "";
   return [...xml.getElementsByTagName("item")].map((item) => ({
     title: [get(item, "title"), get(item, "volume")].filter(Boolean).join(" "),
-    author: cleanAuthor(get(item, "creator")),
+    author: pickAuthor(get(item, "creator"), get(item, "description").match(/責任表示：(.*?)<\/li>/)?.[1]),
     year: get(item, "issued").match(/\d{4}/)?.[0] ?? "",
     yomi: get(item, "titleTranscription"),
     authorYomi: cleanAuthor(get(item, "creatorTranscription")),
+    series: get(item, "seriesTitle"),
     ndc: [...item.getElementsByTagNameNS("*", "subject")].find((s) => /NDC/.test(s.getAttribute("xsi:type")))?.textContent.trim() ?? "",
   }));
 }
@@ -443,7 +447,7 @@ $("add-form").onsubmit = (e) => {
 $("a-save").onclick = () => {
   const { genre, ...item } = wanted();
   if (!item.title) return;
-  if (genre) item.genres = [genre];
+  if (genre) Object.assign(item, { genres: [genre], tagged: true });
   if (findSame(books, item)) {
     toast("登録済みです");
     return;
@@ -462,8 +466,10 @@ function showBulk(on) {
   rows = null;
   $("bulk").hidden = !on;
   $("add-form").hidden = on;
-  clearSuggest();
   drawBulk();
+  // 戻ったときは、残っている入力で探し直す
+  if (on) clearSuggest();
+  else runSuggest();
 }
 
 function drawBulk() {
