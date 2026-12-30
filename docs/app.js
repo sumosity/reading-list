@@ -33,7 +33,7 @@ function load() {
     raw = localStorage.getItem(KEY);
     if (!raw) return [];
     const data = JSON.parse(raw);
-    if (!Array.isArray(data.books)) throw new Error("形式が違う");
+    if (!Array.isArray(data.books) || (data.version ?? 1) !== 1) throw new Error("形式が違う");
     return data.books.filter((b) => b && typeof b === "object").map((b) => makeBook(b));
   } catch {
     // 読めない記録は別の名前で残す。残せないときは、保存のたびに残し直す
@@ -138,7 +138,7 @@ async function linkBooks() {
     const now = books.find((b) => b.id === was.id);
     if (!hit || !now || !isLoose(now) || now.title !== was.title || now.author !== was.author) return;
     // 英字の著者名は、日本語の名前に替える
-    const author = hit.author && /^[\x20-\u024f]*$/.test(now.author) ? hit.author : now.author;
+    const author = hit.author && /^[\x20-\u024f]+$/.test(now.author) ? hit.author : now.author;
     const next = { genres: hit.genres ?? now.genres, author, yomi: hit.yomi || now.yomi, authorYomi: hit.authorYomi || now.authorYomi, looked: now.looked || Boolean(hit.genres) };
     if (Object.keys(next).every((k) => String(next[k]) === String(now[k]))) return;
     Object.assign(now, next);
@@ -159,7 +159,15 @@ function toast(text, undo) {
   };
   $("toast").hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $("toast").hidden = true; }, undo ? 6000 : 2500);
+  removeEventListener("pointerdown", closeToast);
+  // 「元に戻す」は、6秒たった後、次に画面のほかの所を押すまで出しておく
+  toastTimer = setTimeout(() => (undo ? addEventListener("pointerdown", closeToast) : closeToast()), undo ? 6000 : 2500);
+}
+
+function closeToast(e) {
+  if (e && $("toast").contains(e.target)) return;
+  $("toast").hidden = true;
+  removeEventListener("pointerdown", closeToast);
 }
 
 const isPhone = /iPhone|iPad|iPod|Android/.test(navigator.userAgent);
@@ -315,16 +323,31 @@ function commitEdit() {
   $("e-title").value = title;
   if (title === book.title && author === book.author) return;
   // 前の題名と著者の読みは合わなくなるので、調べ直す
-  updateBook(editing, { title, author, yomi: "", authorYomi: "", looked: false });
+  // 著者を消したときは、調べ直して入れ直さない
+  updateBook(editing, { title, author, yomi: "", authorYomi: "", looked: Boolean(book.author && !author) });
   linkBooks().then(drawGenres);
 }
 $("e-title").onchange = $("e-author").onchange = commitEdit;
-$("e-memo").oninput = (e) => updateBook(editing, { memo: e.target.value });
+// メモは、手が止まったときと、閉じるときに保存する
+let memoTimer;
+function commitMemo() {
+  clearTimeout(memoTimer);
+  const book = books.find((b) => b.id === editing);
+  if (book && book.memo !== $("e-memo").value) updateBook(editing, { memo: $("e-memo").value });
+}
+$("e-memo").oninput = () => {
+  clearTimeout(memoTimer);
+  memoTimer = setTimeout(commitMemo, 500);
+};
 $("edit").addEventListener("close", () => {
+  commitMemo();
   commitEdit();
   editing = null;
 });
-addEventListener("pagehide", commitEdit);
+addEventListener("pagehide", () => {
+  commitMemo();
+  commitEdit();
+});
 $("edit-form").onsubmit = (e) => {
   e.preventDefault();
   $("edit").close();
@@ -344,6 +367,7 @@ $("e-copy").onclick = async () => {
 $("e-close").onclick = () => $("edit").close();
 $("edit").onclick = (e) => e.target === $("edit") && $("edit").close();
 $("e-delete").onclick = () => {
+  commitMemo();
   commitEdit();
   const i = books.findIndex((b) => b.id === editing);
   $("edit").close();
@@ -396,6 +420,8 @@ async function askNdl(plan, signal) {
 const SHOWN = 100;
 let suggest = null;
 let suggestTimer;
+// 候補が並び替わった時刻。直後に押された行は、押そうとした本と違うことがある
+let movedAt = 0;
 
 // ---- 検索の履歴 ----
 
@@ -523,7 +549,7 @@ async function runSuggest() {
   const all = [...fresh, ...(kept?.items ?? []).filter((it) => !findSame(fresh, it))];
   $("s-list").replaceChildren(...all.map(suggestRow));
   // 本データで足りるときは、国立国会図書館サーチに尋ねない
-  const isSame = kept?.best === 4 && kept.items.some((it) => [it.title, it.yomi].some((n) => loose(n) === loose(want.title))
+  const isSame = kept?.best === 4 && kept.items.some((it) => loose(it.title) === loose(want.title)
     && (!want.author || [it.author, it.authorYomi].some((n) => sound(n).includes(sound(want.author)))));
   if (want.genre || (want.title ? isSame : kept?.best >= 2) || Math.max([...want.title].length, [...want.author].length) < 2) {
     clearTimeout(timer);
@@ -543,6 +569,7 @@ async function runSuggest() {
       if (suggest !== control) return;
       all.push(...items.map((it, i) => ({ ...it, genres: genres?.[i] ?? null })));
       result = arrange(all, want);
+      if ($("s-list").childElementCount) movedAt = Date.now();
       $("s-list").replaceChildren(...result.items.slice(0, SHOWN).map(suggestRow));
       if (result.enough) break;
     }
@@ -572,13 +599,14 @@ function suggestRow(item) {
     button.setAttribute("aria-label", `${have ? "登録済み" : "登録"}：${item.title}`);
   };
   const add = () => {
+    if (Date.now() - movedAt < 600) return;
     if (findSame(books, item)) {
       toast("登録済みです");
       return;
     }
     const undo = addBooks([{ ...item, looked: true }]);
     draw();
-    toast("登録しました", () => {
+    toast(`登録：${item.title}`, () => {
       undo();
       draw();
     });
@@ -636,6 +664,8 @@ function saveDraft() {
 }
 
 function showBulk(on) {
+  // 端末の「戻る」で、登録の画面に戻れるようにする
+  if (on && !history.state?.bulk) history.pushState({ bulk: true }, "");
   $("bulk").hidden = !on;
   $("add-form").hidden = on;
   $("s-line").hidden = on;
@@ -876,7 +906,8 @@ function setRows(items) {
 }
 
 $("to-bulk").onclick = () => showBulk(true);
-$("b-back").onclick = () => showBulk(false);
+$("b-back").onclick = () => (history.state?.bulk ? history.back() : showBulk(false));
+addEventListener("popstate", () => $("bulk").hidden || showBulk(false));
 $("b-paste").onclick = () => {
   $("b-memo").hidden = !$("b-memo").hidden;
   if (!$("b-memo").hidden) $("b-text").focus();
@@ -927,12 +958,22 @@ $("bulk").onsubmit = async (e) => {
     toast("");
     return;
   }
+  const before = rows.filter(isFilled);
   setRows([]);
   $("b-as").value = "wanted";
   drawBulk();
   showBulk(false);
+  if (history.state?.bulk) history.back();
+  // 登録した本が、絞り込みで隠れないようにする
+  for (const id of ["query", "genre", "author"]) $(id).value = "";
+  $("state").value = "all";
+  render();
   show("list");
-  toast(`${items.length}冊を登録しました`, undo);
+  toast(`${items.length}冊を登録しました`, () => {
+    undo();
+    setRows([...before, ...rows.filter(isFilled)]);
+    drawBulk();
+  });
 };
 
 try {
@@ -1019,10 +1060,25 @@ for (const field of [$("query"), $("a-title")]) field.addEventListener("input", 
   render();
   $("k-text").value = $("k-msg").textContent = "";
   $("k-all").checked = false;
+  $("k-before").hidden = !beforeRestore();
   $("k-broken").hidden = !brokenKeys().length;
   $("backup").showModal();
   document.activeElement?.blur();
 });
+
+// 復元で入れ替える前の内容を1つだけ残し、後からでも戻せるようにする
+const BEFORE = `${KEY}.before`;
+function beforeRestore() {
+  try {
+    return localStorage.getItem(BEFORE);
+  } catch {
+    return null;
+  }
+}
+$("k-before").onclick = () => {
+  $("k-text").value = beforeRestore();
+  $("k-msg").textContent = "「復元」を押すと戻ります";
+};
 
 const backupText = () => packBackup($("k-all").checked ? { books, searches, color: document.documentElement.dataset.bg } : { books });
 $("k-copy").onclick = async () => {
@@ -1067,8 +1123,9 @@ $("k-form").onsubmit = (e) => {
     $("k-msg").textContent = "読み取れませんでした";
     return;
   }
+  const more = data.searches ? "検索の履歴も入れ替わります。" : "";
   const lost = data.lost ? `（読み取れない${data.lost}冊は入りません）` : "";
-  if (books.length && !confirm(`今の${books.length}冊を、${data.books.length}冊に入れ替えますか？${lost}`)) return;
+  if (books.length && !confirm(`今の${books.length}冊を、${data.books.length}冊に入れ替えますか？${more}${lost}`)) return;
   // 入れ替えると決めたので、読めなかった記録は残さなくてよい
   unread = null;
   const before = { books, searches, color: document.documentElement.dataset.bg };
@@ -1082,6 +1139,9 @@ $("k-form").onsubmit = (e) => {
     save();
     linkBooks();
   };
+  try {
+    if (books.length) localStorage.setItem(BEFORE, packBackup({ books, searches, color: before.color }));
+  } catch { /* 残せなくても、直後の「元に戻す」は使える */ }
   put(data);
   $("backup").close();
   show("list");
@@ -1112,7 +1172,7 @@ if ("serviceWorker" in navigator && isSecureContext) {
   const hadOld = Boolean(worker.controller);
   let isOld = false;
   const isInUse = () => saveFailed || suggest || waiting || !$("toast").hidden || document.querySelector("dialog[open]") || !$("bulk").hidden
-    || [$("query"), $("a-title"), $("a-author"), $("a-genre")].some((field) => field.value) || !document.hidden && scrollY > 0;
+    || [$("query"), $("a-title"), $("a-author"), $("a-genre"), $("b-text")].some((field) => field.value) || scrollY > 0;
   const refresh = () => isOld && !isInUse() && location.reload();
   worker.register("sw.js").then((reg) => document.addEventListener("visibilitychange", () => {
     if (!document.hidden) reg.update().catch(() => {});
@@ -1122,4 +1182,7 @@ if ("serviceWorker" in navigator && isSecureContext) {
     isOld = hadOld;
     refresh();
   });
+  // 操作が終わったところでも確かめる
+  new MutationObserver(refresh).observe($("toast"), { attributeFilter: ["hidden"] });
+  document.querySelector("nav")?.addEventListener("click", () => setTimeout(refresh));
 }

@@ -95,15 +95,15 @@ export function searchLibrary(lib, { title = "", author = "", genre = "" }, limi
   }), best: rows[0]?.main ?? 0 };
 }
 
-// 登録した本に当たるものを返す。著者がないときは、同じ題名が1つだけの場合に限る
+// 登録した本に当たるものを返す。本データにない同じ題名の本もあるので、著者がないときは決めない
 export function linkBook(lib, { title, author }) {
   const t = sound(withoutVolume(title));
   const a = sound(author);
-  if (!t) return null;
+  if (!t || !a) return null;
   const same = lib.works.filter((w) => w.keys[0] === t);
   const byAuthor = (w) => w.author.keys.includes(a);
-  const parts = a ? titleParts(title).map(sound) : [];
-  const hit = a ? same.find(byAuthor) ?? lib.works.find((w) => parts.includes(w.keys[0]) && byAuthor(w)) : same.length === 1 && [...t].length > 2 ? same[0] : null;
+  const parts = titleParts(title).map(sound);
+  const hit = same.find(byAuthor) ?? lib.works.find((w) => parts.includes(w.keys[0]) && byAuthor(w));
   return hit ? toItem(lib, hit) : null;
 }
 
@@ -139,19 +139,19 @@ function sameAuthor(lib, name, own) {
   return byKana.length === 1 ? own.find((n) => sound(n) === byKana[0].keys[0]) ?? byKana[0].name : null;
 }
 
-// 1行を題名と著者に分ける分け方をすべて返す
+// 1行を題名と著者に分ける分け方をすべて返す。3つ目は、空白でなく記号で区切られているか
 function splits(line) {
   const pairs = [];
-  const both = (a, b) => {
+  const both = (a, b, isMarked = true) => {
     const [x, y] = [a, b].map((s) => s.trim());
-    if (x && y) pairs.push([x, y], [y, x]);
+    if (x && y) pairs.push([x, y, isMarked], [y, x, isMarked]);
   };
   const quoted = line.match(/^(.*?)[『「](.+)[』」](.*)$/);
   if (quoted && !(quoted[1].trim() && quoted[3].trim())) both(quoted[2], quoted[1] || quoted[3]);
   const closed = line.match(/^(.+?)[\s\u3000]*[(（【[〔](.+?)[)）】\]〕]$/);
   if (closed) both(closed[1], closed[2]);
-  for (const m of line.matchAll(/[\s\u3000]*[/／|｜,，、:：][\s\u3000]*|[\s\u3000]+[-–—―][\s\u3000]+|[\s\u3000]+/g)) both(line.slice(0, m.index), line.slice(m.index + m[0].length));
-  return pairs.map(([title, author]) => [title, author.replace(/[\s\u3000]*(?:著|作|さん|先生)$/, "")]);
+  for (const m of line.matchAll(/[\s\u3000]*[/／|｜,，、:：][\s\u3000]*|[\s\u3000]+[-–—―][\s\u3000]+|[\s\u3000]+/g)) both(line.slice(0, m.index), line.slice(m.index + m[0].length), Boolean(m[0].trim()));
+  return pairs.map(([title, author, isMarked]) => [title, author.replace(/[\s\u3000]*(?:著|作|さん|先生)$/, ""), isMarked]);
 }
 
 // 人の名前らしくない言葉。題名の一部を著者と取り違えないために使う
@@ -169,7 +169,9 @@ function sameTitle(lib, title, own) {
   const order = (list) => list.filter((w) => w.author.name).sort((a, b) => like(a) - like(b) || worth(b) - worth(a) || b.count - a.count);
   const near = loose(plain);
   const same = order(lib.works.filter((w) => w.keys[0] === word || w.keys[1] === word && loose(w.yomi) === near));
-  if (same.length) return same;
+  // 短い読みは、かなの題名の別の本と重なりやすい。読みだけが同じ本は、長い読みで題名が1つに決まるときだけ返す
+  const isKana = same.length && same[0].keys[0] !== word;
+  if (same.length && (!isKana || [...near].length >= 5 && new Set(same.map((w) => w.keys[0])).size === 1)) return same;
   const [head] = title.normalize("NFKC").trim().split(/[\s:~〜]+/);
   const first = sound(head);
   const part = titleParts(title).includes(head) ? order(lib.works.filter((w) => w.keys[0] === first)) : [];
@@ -199,15 +201,19 @@ export function settle(lib, { title, author = "", auto = false }, own = [], fill
       return { title: whole ? best.title : title, author: names[0], genres: toItem(lib, best).genres, maybe: [...new Set(names)].slice(1, 4) };
     }
   }
-  for (const [t, a] of pairs) {
+  // 空白だけで区切られているときは、題名の中の言葉のこともあるので、姓名のそろった著者と3字以上の題名の組だけを決め、ほかは分け方の候補にとどめる
+  const isSure = (t, a) => [...t].length >= 3 && (/・/.test(a) || /[\u4e00-\u9fff]/.test(a) && [...a].length >= 3);
+  const known = [];
+  for (const [t, a, isMarked] of pairs) {
     const name = (author || !PHRASE.test(a)) && sameAuthor(lib, a, own);
-    if (name) return { title: t, author: name, maybe: [] };
+    if (name && (author || isMarked || isSure(t, a))) return { title: t, author: name, maybe: [] };
+    if (name) known.push({ title: t, author: name });
   }
   if (author) return { title, author, maybe: findAuthors(lib, author, own, 3) };
   const word = sound(withoutVolume(title));
   const same = lib.works.filter((w) => word && w.keys[0] === word).sort((a, b) => b.count - a.count);
   const cuts = pairs.filter(([, a]) => !PHRASE.test(a) && !/[!?をがへ『「（(]/.test(a) && [...a].length >= 3 && [...a].length <= 12);
-  return { title, author, maybe: [...new Set(same.map((w) => w.author.name))].slice(0, 3), cuts: cuts.slice(-2).map(([t, a]) => ({ title: t, author: a })) };
+  return { title, author, maybe: [...new Set(same.map((w) => w.author.name))].slice(0, 3), cuts: known.length ? known.slice(0, 2) : cuts.slice(-2).map(([t, a]) => ({ title: t, author: a })) };
 }
 
 // 本データにない本でも、著者の読みだけは返す

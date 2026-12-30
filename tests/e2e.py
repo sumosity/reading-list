@@ -144,6 +144,8 @@ def main():
         if not LIVE:
             assert page.locator("#s-list li").count() == 2
             assert page.locator("#s-list img").count() == 0
+        # 並び替わった直後に押しても、登録しない
+        page.wait_for_timeout(700)
         first.locator(".plus").click()
         expect(first.locator(".plus")).to_have_text("✓")
         page.locator("#toast-undo").click()
@@ -246,13 +248,23 @@ def main():
         expect(entry).to_have_count(1)
         page.locator("#toast-undo").click()
         expect(entry).to_have_count(4)
+        tab("一覧")
+        page.locator("#state").select_option("read")
+        tab("登録")
         page.locator("#b-next").click()
         expect(page.locator("#toast")).to_contain_text("2冊を登録しました")
+        assert page.locator("#list li").count() == 15, "絞り込みで隠れている"
         added = page.evaluate("JSON.parse(localStorage['reading-list']).books.slice(-2).map(b => [b.title, b.author, b.bought, b.read])")
         assert added == [["白夜行", "東野圭吾", True, True], ["名もない本", "東野圭吾", False, False]], added
+        # 元に戻すと、入れた行も戻る。端末の「戻る」で登録の画面に戻る
         page.locator("#toast-undo").click()
-        assert page.evaluate("localStorage['reading-list.draft'] ?? null") is None
         tab("登録")
+        page.locator("#to-bulk").click()
+        expect(first_title).to_have_value("白夜行")
+        page.locator("#b-clear").click()
+        page.go_back()
+        expect(page.locator("#add-form")).to_be_visible()
+        assert page.evaluate("localStorage['reading-list.draft'] ?? null") is None
 
         # 誤字のときは、分けて探し直す
         typo = "白夜光" if LIVE else "火事車"
@@ -416,6 +428,11 @@ def main():
         assert page.evaluate("localStorage['reading-list.bg']") == "blue"
         page.locator("#toast-undo").click()
         assert saved() == before
+        # 「元に戻す」を逃しても、復元する前の内容を出せる
+        page.locator("#query").fill("@backup")
+        page.locator("#k-before").click()
+        assert f'"title":"{before[0]["title"]}"' in page.locator("#k-text").input_value()
+        page.locator("#k-close").click()
         tab("登録")
         page.locator("#a-title").fill("@backup")
         assert page.locator("#a-title").input_value() == ""

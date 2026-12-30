@@ -43,8 +43,7 @@ test("著者とジャンルで探す。版の多い本を先にする", () => {
 });
 
 test("登録した本を本データと結び付ける", () => {
-  assert.equal(linkBook(lib, { title: "白夜行", author: "" }).author, "東野圭吾");
-  assert.equal(linkBook(lib, { title: "告白", author: "" }), null);
+  assert.equal(linkBook(lib, { title: "白夜行", author: "" }), null);
   assert.equal(linkBook(lib, { title: "告白", author: "湊 かなえ" }).author, "湊かなえ");
   assert.equal(linkBook(lib, { title: "白夜行", author: "知らない人" }), null);
 });
@@ -117,9 +116,9 @@ test("書き方がばらばらの行を、題名と著者に分ける", () => {
   assert.equal(read("びゃくやこう"), "白夜行/東野圭吾");
   assert.equal(read("白夜行 上"), "白夜行 上/東野圭吾");
   assert.equal(read("白夜行 雪のなかの二人"), "白夜行 雪のなかの二人/東野圭吾");
-  assert.equal(read("本データにない本 宮部みゆき"), "本データにない本/宮部みゆき");
+  assert.equal(read("本データにない本／宮部みゆき"), "本データにない本/宮部みゆき");
   assert.equal(read("知らない本 知らない人"), "知らない本 知らない人/");
-  assert.equal(read("知らない本 新しい人", "", ["新しい人"]), "知らない本/新しい人");
+  assert.equal(read("知らない本（新しい人）", "", ["新しい人"]), "知らない本/新しい人");
   assert.equal(read("知らない本", "アガサクリスティ"), "知らない本/アガサ・クリスティー");
   assert.equal(read("知らない本", "Agatha Christie"), "知らない本/アガサ・クリスティー");
 });
@@ -137,6 +136,11 @@ test("知らない著者の行には、分け方の候補を出す", () => {
   assert.ok(cuts("知らない本の話 山田花子").includes("知らない本の話/山田花子"));
   assert.ok(cuts("山田花子 知らない本の話").includes("知らない本の話/山田花子"));
   assert.deepEqual(cuts("韓国語 初級1"), ["初級1/韓国語"]);
+  // 題名の中の人名かもしれないので、決めずに候補にする
+  assert.deepEqual(cuts("評伝 宮部みゆき"), ["評伝/宮部みゆき"]);
+  assert.equal(settle(lib, { title: "評伝 宮部みゆき" }).author, "");
+  // 姓名のそろった著者と3字以上の題名は、空白だけの区切りでも決める
+  assert.equal(settle(lib, { title: "本データにない本 宮部みゆき" }).author, "宮部みゆき");
   assert.deepEqual(cuts("知らない本"), []);
 });
 
@@ -145,7 +149,7 @@ test("似ているだけの本から、著者を自動で入れない", () => {
   const author = (title) => settle(small, { title }).author;
   for (const title of ["プロジェクト ヘイル メアリー", "ケーキ", "秘密 2024", "空の上"]) assert.equal(author(title), "", title);
   assert.equal(author("レーン"), "乙");
-  assert.equal(author("ひみつ"), "甲");
+  assert.equal(author("ひみつ"), "");
   assert.equal(author("秘密 上"), "甲");
   for (const title of ["2001", "空の上"]) assert.ok(!searchLibrary(small, { title }).items.some((it) => / /.test(it.title)), title);
   assert.equal(searchLibrary(small, { title: "秘密2" }).items[0].title, "秘密 2");

@@ -114,6 +114,7 @@ nav [aria-current] svg { stroke-width: 2.4; }
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
   padding: 0 1rem; border-radius: .5rem; background: var(--ink); color: var(--bg); font-size: .95rem;
 }
+#toast-text { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 #toast button { min-height: 2.75rem; padding: 0; text-decoration: underline; flex: none; }
 
 dialog {
