@@ -19,6 +19,7 @@
 | `docs/data/books.txt` | 本データ。ミステリーと料理と日常ものは広く、ほかの文学は文庫になった本と版を重ねた本を入れる。日本語で出た本だけ |
 | `docs/app.js` | 画面と保存 |
 | `docs/sw.js` | オフラインで開くためのService Worker |
+| `design/spec.md` | 設計書。目的・振る舞い・中の作り・決まっていないこと |
 | `tests/` | `core.test.mjs`と`library.test.mjs`は処理のテスト、`e2e.py`は画面を操作するテスト |
 | `tools/stamp.py` | 配信ファイルの版を`sw.js`に書き込む |
 | `tools/publish.py` | GitHubへ送り、本番に反映する |
