@@ -298,6 +298,45 @@ def main():
             expect(page.locator("#list")).to_contain_text("火車", timeout=15000)
             page.locator("#query").fill("")
 
+        # 合言葉でバックアップの画面を開き、取り出したものから復元できる
+        def saved():
+            return page.evaluate("JSON.parse(localStorage['reading-list']).books.map(({ id, updatedAt, ...b }) => b)")
+        page.evaluate("navigator.clipboard.writeText = async (t) => { window.copied = t; }")
+        tab("一覧")
+        page.locator("#query").fill("＠Backup")
+        expect(page.locator("#backup")).to_be_visible()
+        assert page.locator("#query").input_value() == ""
+        fits()
+        shot("backup")
+        page.locator("#k-copy").click()
+        expect(page.locator("#k-msg")).to_contain_text("コピーしました")
+        copied = page.evaluate("window.copied")
+        with page.expect_download() as got:
+            page.locator("#k-save").click()
+        kept = SHOTS / "backup.txt"
+        got.value.save_as(kept)
+        assert kept.read_text(encoding="utf-8") == copied
+        before = saved()
+        page.locator("#k-text").fill("こわれた文章")
+        page.locator("#k-restore").click()
+        expect(page.locator("#k-msg")).to_have_text("読み取れませんでした")
+        assert saved() == before
+        page.locator("#k-text").fill('{"books":[{"title":"一冊だけ"}],"color":"blue"}')
+        page.locator("#k-restore").click()
+        assert titles() == ["一冊だけ"]
+        assert page.evaluate("localStorage['reading-list.bg']") == "blue"
+        page.locator("#toast-undo").click()
+        assert saved() == before
+        page.locator("#query").fill("@backup")
+        page.locator("#k-text").fill('{"books":[{"title":"一冊だけ"}]}')
+        page.locator("#k-restore").click()
+        page.locator("#query").fill("@backup")
+        page.locator("#k-file").set_input_files(str(kept))
+        expect(page.locator("#k-text")).to_have_value(copied)
+        page.locator("#k-restore").click()
+        assert saved() == before, (saved(), before)
+        page.reload()
+
         # 新旧の混ざった配信は取り込まない。そろえば取り込む
         other = browser.new_context()
         blank = other.new_page()

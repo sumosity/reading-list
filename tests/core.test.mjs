@@ -130,3 +130,17 @@ test("尋ねる条件は多くても4つ", () => {
   assert.equal(p.get("title"), "火車&x=1");
   assert.equal(p.has("x") || p.has("creator"), false);
 });
+
+test("バックアップから元に戻せる", () => {
+  const all = [book({ title: "火車", author: "宮部みゆき", genres: ["ミステリー"], memo: "改行\nと\"引用\"と}", bought: true, looked: true, tagged: true }), book({ title: "未調査" }), book({ title: "なし", genres: [], read: true })];
+  const searches = c.readSearches([{ title: "", author: "宮部みゆき", genre: "", star: true, found: [{ title: "x" }], foundAt: 5 }]);
+  const text = c.packBackup({ books: all, searches, color: "blue" });
+  const plain = (list) => list.map(({ id, ...b }) => b);
+  for (const t of [text, `前の文\n\`\`\`json\n${text}\n\`\`\`\n後の文`]) {
+    const back = c.readBackup(t);
+    assert.deepEqual(plain(back.books), plain(all));
+    assert.deepEqual([back.color, back.searches.length, back.searches[0].star, back.searches[0].found], ["blue", 1, true, []]);
+    assert.equal(new Set(back.books.map((b) => b.id)).size, 3);
+  }
+  for (const bad of ["", "文章", "{}", '{"books":[]}', '{"books":[{"title":""}]}', text.slice(0, -40)]) assert.equal(c.readBackup(bad), null, bad);
+});

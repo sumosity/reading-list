@@ -95,6 +95,25 @@ export function makeBook(fields, now = Date.now()) {
   };
 }
 
+// バックアップの文章。1冊1行で、空の項目は書かない
+export function packBackup({ books, searches, color }) {
+  const short = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => k !== "id" && v !== "" && v !== false));
+  const lines = (list) => (list.length ? `[\n${list.map((o) => JSON.stringify(short(o))).join(",\n")}\n]` : "[]");
+  const kept = searches.map(({ title, author, genre, star }) => ({ title, author, genre, star }));
+  return `{"app":"本メモ","version":1,"color":${JSON.stringify(color)},"books":${lines(books)},"searches":${lines(kept)}}`;
+}
+
+// 前後に余分な文章があっても読む。本が1冊もなければ null を返す
+export function readBackup(text) {
+  try {
+    const data = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+    const books = data.books.filter((b) => b && typeof b === "object").map((b) => makeBook({ ...b, id: "" })).filter((b) => b.title);
+    return books.length ? { books, searches: Array.isArray(data.searches) ? readSearches(data.searches) : null, color: data.color } : null;
+  } catch {
+    return null;
+  }
+}
+
 const STATES = {
   all: () => true,
   wanted: (b) => !b.bought && !b.read,

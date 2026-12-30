@@ -1,4 +1,4 @@
-import { GENRES, addSearch, arrange, choices, cleanAuthor, pickAuthor, findSame, findSearch, makeBook, normalize, parseLines, readSearches, searchPlans, searchUrl, selectBooks, withoutVolume } from "./core.js";
+import { GENRES, addSearch, arrange, choices, cleanAuthor, pickAuthor, findSame, findSearch, makeBook, normalize, packBackup, parseLines, readBackup, readSearches, searchPlans, searchUrl, selectBooks, withoutVolume } from "./core.js";
 
 const KEY = "reading-list";
 const BROKEN = `${KEY}.broken-`;
@@ -669,18 +669,82 @@ function storedColor() {
   }
 }
 
+function chooseColor(id) {
+  const key = setColor(id);
+  for (const radio of $("colors").querySelectorAll("input")) radio.checked = radio.value === key;
+  try {
+    localStorage.setItem(BG, key);
+  } catch { /* 次に開いたときは白に戻る */ }
+}
+
 const color = setColor(storedColor());
 $("colors").append(...COLORS.map(([id, label, code]) => {
-  const radio = el("input", { type: "radio", name: "bg", value: id, checked: id === color, onchange: () => {
-    setColor(id);
-    try {
-      localStorage.setItem(BG, id);
-    } catch { /* 次に開いたときは白に戻る */ }
-  } });
+  const radio = el("input", { type: "radio", name: "bg", value: id, checked: id === color, onchange: () => chooseColor(id) });
   const swatch = el("span", { className: "swatch" });
   swatch.style.background = code;
   return el("label", {}, radio, swatch, label);
 }));
+
+// ---- バックアップ ----
+
+// 一覧の検索欄に合言葉を入れると開く
+$("query").addEventListener("input", () => {
+  if (!["@backup", "@バックアップ"].includes($("query").value.normalize("NFKC").trim().toLowerCase())) return;
+  $("query").value = "";
+  render();
+  $("k-text").value = $("k-msg").textContent = "";
+  $("backup").showModal();
+  document.activeElement?.blur();
+});
+
+const backupText = () => packBackup({ books, searches, color: document.documentElement.dataset.bg });
+$("k-copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(backupText());
+    $("k-msg").textContent = `${books.length}冊をコピーしました`;
+  } catch {
+    // コピーを許されないときは、欄に出して手で選べるようにする
+    $("k-text").value = backupText();
+    $("k-text").select();
+    $("k-msg").textContent = "欄の文章をコピーしてください";
+  }
+};
+$("k-save").onclick = () => {
+  const now = new Date();
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("");
+  const href = URL.createObjectURL(new Blob([backupText()], { type: "text/plain" }));
+  el("a", { href, download: `honmemo-${day}.txt` }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 60000);
+  $("k-msg").textContent = `${books.length}冊を保存しました`;
+};
+$("k-file").onchange = async () => {
+  const [file] = $("k-file").files;
+  if (file) $("k-text").value = await file.text();
+  $("k-file").value = "";
+};
+$("k-close").onclick = () => $("backup").close();
+$("k-form").onsubmit = (e) => {
+  e.preventDefault();
+  const data = readBackup($("k-text").value);
+  if (!data) {
+    $("k-msg").textContent = "読み取れませんでした";
+    return;
+  }
+  const before = { books, searches, color: document.documentElement.dataset.bg };
+  const put = (state) => {
+    books = state.books;
+    searches = state.searches ?? searches;
+    draft = null;
+    saveSearches();
+    drawSearches();
+    chooseColor(state.color ?? before.color);
+    save();
+    linkBooks();
+  };
+  put(data);
+  $("backup").close();
+  toast(`${books.length}冊に入れ替えました`, () => put(before));
+};
 
 // ---- 全体 ----
 

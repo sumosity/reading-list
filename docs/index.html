@@ -109,6 +109,22 @@
   </form>
 </dialog>
 
+<dialog id="backup" aria-label="バックアップ">
+  <form id="k-form">
+    <label>バックアップ<textarea id="k-text" rows="6" placeholder="復元するデータを貼り付け" autocomplete="off" spellcheck="false"></textarea></label>
+    <div class="row">
+      <button id="k-copy" class="link" type="button">コピー</button>
+      <button id="k-save" class="link" type="button">ファイルに保存</button>
+      <label class="link">ファイルを開く<input id="k-file" type="file" hidden></label>
+    </div>
+    <p id="k-msg" class="cap" role="status"></p>
+    <div class="row">
+      <button id="k-close" class="link" type="button">閉じる</button>
+      <button id="k-restore" class="btn" type="submit">復元</button>
+    </div>
+  </form>
+</dialog>
+
 <script type="module" src="app.js"></script>
 </body>
 </html>
