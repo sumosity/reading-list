@@ -21,6 +21,11 @@ test("題名は、読みでも誤字でも見つかる", () => {
   assert.deepEqual(find({ title: "まったく違う題名" }), []);
 });
 
+test("巻の付いた題名は、巻を付けたまま見つける", () => {
+  assert.deepEqual(find({ title: "白夜行 上" }), ["白夜行 上/東野圭吾"]);
+  assert.deepEqual(find({ title: "ひみつ2" }), ["秘密 2/東野圭吾"]);
+});
+
 test("著者とジャンルで探す。版の多い本を先にする", () => {
   assert.deepEqual(find({ author: "東野圭悟" }), ["秘密/東野圭吾", "白夜行/東野圭吾"]);
   assert.deepEqual(find({ author: "クリスティ" }), ["そして誰もいなくなった/アガサ・クリスティー"]);

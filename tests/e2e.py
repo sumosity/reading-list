@@ -106,7 +106,11 @@ def main():
         page.locator("#b-next").click()
         expect(page.locator("#b-next")).to_have_text("12冊を登録")
         shot("bulk")
+        page.locator("#b-bought").check()
         page.locator("#b-next").click()
+        assert page.locator("#list .check[aria-label^=買った][aria-pressed=true]").count() == 12
+        for name in ("告白", "三体"):
+            page.get_by_role("button", name=f"買った：{name}").click()
         assert titles()[:3] == ["告白", "三体", "100万回生きたねこ"], titles()
         assert len(titles()) == 12
 
@@ -181,6 +185,7 @@ def main():
         fits()
         rows = page.evaluate("[...document.querySelectorAll('#list li')].filter(e => { const r = e.getBoundingClientRect(); return r.top >= document.querySelector('.top').getBoundingClientRect().bottom - 1 && r.bottom <= document.querySelector('nav').getBoundingClientRect().top + 1 }).length")
         assert rows >= 11, f"一度に見える本が{rows}冊しかない"
+        page.locator("#query").fill("三体")
         page.locator("#state").select_option("waiting")
         assert titles() == ["三体"], titles()
         page.get_by_role("button", name="読んだ：三体").click()
@@ -188,6 +193,7 @@ def main():
         page.locator("#toast-undo").click()
         assert titles() == ["三体"], titles()
         page.locator("#state").select_option("all")
+        page.locator("#query").fill("")
 
         # 本データと結び付いた本を、ジャンルと著者で絞り込む
         page.locator("#genre").select_option("ミステリー")

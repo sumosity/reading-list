@@ -1,4 +1,4 @@
-import { GENRES, arrange, choices, cleanAuthor, pickAuthor, findSame, makeBook, normalize, parseLines, searchPlans, searchUrl, selectBooks } from "./core.js";
+import { GENRES, arrange, choices, cleanAuthor, pickAuthor, findSame, makeBook, normalize, parseLines, searchPlans, searchUrl, selectBooks, withoutVolume } from "./core.js";
 
 const KEY = "reading-list";
 const BROKEN = `${KEY}.broken-`;
@@ -492,8 +492,9 @@ $("b-back").onclick = () => {
 $("bulk").onsubmit = (e) => {
   e.preventDefault();
   if (rows) {
-    const items = rows.filter((r) => r.on).map((r) => r.item);
+    const items = rows.filter((r) => r.on).map((r) => ({ ...r.item, bought: $("b-bought").checked }));
     $("b-text").value = "";
+    $("b-bought").checked = false;
     showBulk(false);
     show("list");
     toast(`${items.length}冊を登録しました`, addBooks(items));
@@ -529,7 +530,7 @@ async function lookUpReadings() {
     const control = new AbortController();
     const timer = setTimeout(() => control.abort(), 60000);
     try {
-      const items = await askNdl({ title: book.title, author: book.author }, control.signal);
+      const items = await askNdl({ title: withoutVolume(book.title), author: book.author }, control.signal);
       const same = items.filter((it) => it.yomi && normalize(it.title.split(" : ")[0]) === normalize(book.title));
       const hit = same.find((it) => normalize(it.author) === normalize(book.author)) ?? same[0];
       const now = books.find((b) => b.id === book.id);

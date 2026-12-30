@@ -15,7 +15,7 @@
 | `docs/` | 配信するファイルのすべて。GitHub Pagesがこのフォルダをそのまま公開する |
 | `docs/core.js` | 画面に依存しない処理（検索・絞り込み・文章の読み取り・候補の並べ方） |
 | `docs/library.js`、`docs/worker.js` | 本データの検索。画面を止めないよう別スレッドで動く |
-| `docs/data/books.txt` | 本データ。ミステリーと料理を中心に、日本語で出た本を入れる |
+| `docs/data/books.txt` | 本データ。ミステリーと料理は広く、ほかの文学は文庫になった本と版を重ねた本を入れる。日本語で出た本だけ |
 | `docs/app.js` | 画面と保存 |
 | `docs/sw.js` | オフラインで開くためのService Worker |
 | `tests/` | `core.test.mjs`と`library.test.mjs`は処理のテスト、`e2e.py`は画面を操作するテスト |

@@ -56,6 +56,9 @@ function score(word, letters, keys) {
 export function searchLibrary(lib, { title = "", author = "", genre = "" }, limit = 100) {
   const t = sound(title);
   const a = sound(author);
+  // 本データは巻を分けていないので、「題名 2」は「題名」に当て、巻を付けて返す
+  const [, name = "", volume = ""] = title.normalize("NFKC").trim().match(/^(.*?)\s*([上中下]|\d{1,3})巻?$/) ?? [];
+  const base = sound(name);
   const bit = genre ? 1 << lib.order.indexOf(genre) : 0;
   const fits = (w) => !genre || parseInt(w.bits, 16) & bit;
   const nearness = new Map();
@@ -68,8 +71,9 @@ export function searchLibrary(lib, { title = "", author = "", genre = "" }, limi
     const letters = [...t];
     for (const w of lib.works) {
       if (!fits(w)) continue;
-      const main = score(t, letters, w.keys);
-      if (main >= NEAR) rows.push({ w, main, sub: nearness.get(w.author) ?? 0, extra: Math.abs(w.keys[0].length - letters.length) });
+      const isVolume = base && w.keys.includes(base);
+      const main = isVolume ? 4 : score(t, letters, w.keys);
+      if (main >= NEAR) rows.push({ w, main, volume: isVolume && !w.keys.includes(t) ? volume : "", sub: nearness.get(w.author) ?? 0, extra: Math.abs(w.keys[0].length - letters.length) });
     }
   } else {
     const best = Math.max(0, ...lib.authors.map((x) => nearness.get(x) ?? 0));
@@ -80,7 +84,10 @@ export function searchLibrary(lib, { title = "", author = "", genre = "" }, limi
     }
   }
   rows.sort((x, y) => y.main - x.main || y.sub - x.sub || x.extra - y.extra || y.w.count - x.w.count);
-  return { items: rows.slice(0, limit).map((r) => toItem(lib, r.w)), best: rows[0]?.main ?? 0 };
+  return { items: rows.slice(0, limit).map((r) => {
+    const item = toItem(lib, r.w);
+    return r.volume ? { ...item, title: `${item.title} ${r.volume}` } : item;
+  }), best: rows[0]?.main ?? 0 };
 }
 
 // 登録した本に当たるものを返す。著者がないときは、同じ題名が1つだけの場合に限る

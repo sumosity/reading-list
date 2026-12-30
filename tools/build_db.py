@@ -21,7 +21,7 @@ BIT = {g: 1 << i for i, g in enumerate(G.GENRES)}
 FORMS = {"料理", "日本の小説", "海外の小説", "エッセイ", "ノンフィクション", "詩歌"}
 ROLE = re.compile(r"\s+\[?(?:原著|原作|編著|著|作|文|ほか|他|編|選|述|写真|絵|画|詩|句|原案)(?:\]|\s|・|$).*$")
 JAPANESE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
-LIMIT = 150000
+LIMIT = 200000
 
 
 def fold(s):
@@ -94,10 +94,11 @@ def main():
         if not title:
             continue
         yomi = re.sub(r"\s", "", re.split(r" [:=;] ", b["k"])[0])
-        w = works.setdefault((key, fold(title)), {"t": collections.Counter(), "k": yomi, "n": 0, "child": 0, "vanity": 0, "own": set(), "form": collections.Counter()})
+        w = works.setdefault((key, fold(title)), {"t": collections.Counter(), "k": yomi, "n": 0, "child": 0, "vanity": 0, "pocket": False, "own": set(), "form": collections.Counter()})
         w["t"][title] += 1
         w["n"] += 1
         w["child"] += b["c"] == "児童" or "児童図書" in b["g"]
+        w["pocket"] |= any(G.POCKET.search(s) for s in b["s"])
         w["vanity"] += bool(G.VANITY.search(b["p"]))
         w["form"][form] += 1
         w["own"] |= genres(text, G.WORDS)
@@ -135,10 +136,10 @@ def main():
                 tags |= own or default
                 if own and not own - {"ライトノベル", "恋愛", "青春", "ファンタジー"}:
                     tags |= default
-            # ミステリーと料理は広く、ほかは版を重ねた本だけを入れる
+            # ミステリーと料理は広く、ほかは文庫になった本と版を重ねた本を入れる
             keep = "料理" in tags or w["n"] >= 2 or "ミステリー" in tags and total >= 2
             if not tags & {"ミステリー", "料理"}:
-                keep = w["n"] >= 3
+                keep = w["n"] >= 3 or w["pocket"] and not tags & {"児童書", "ライトノベル"}
             if w["vanity"] and w["n"] < 4 or form == "詩歌" and w["n"] < 3:
                 keep = False
             if keep:
