@@ -7,7 +7,8 @@ from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 SW = DOCS / "sw.js"
-LINES = re.compile(r'const VERSION = "[^"]*";\nconst FILES = \{[^}]*\};')
+DATA = "data/books.txt"
+LINES = re.compile(r'const VERSION = "[^"]*";\nconst DATA = "[^"]*";\nconst FILES = \{[^}]*\};')
 
 
 def main() -> int:
@@ -23,8 +24,9 @@ def main() -> int:
         path = p.relative_to(DOCS).as_posix()
         files["./" if path == "index.html" else path] = hashlib.sha256(data).hexdigest()[:16]
     rest = LINES.sub("", text)
-    version = hashlib.sha256((rest + json.dumps(files, sort_keys=True)).encode()).hexdigest()[:12]
-    new, n = LINES.subn(f'const VERSION = "{version}";\nconst FILES = {json.dumps(files, indent=2)};', text)
+    data_hash = files.pop(DATA)
+    version = hashlib.sha256((rest + json.dumps(files, sort_keys=True) + data_hash).encode()).hexdigest()[:12]
+    new, n = LINES.subn(f'const VERSION = "{version}";\nconst DATA = "{data_hash}";\nconst FILES = {json.dumps(files, indent=2)};', text)
     if n != 1:
         print("NG: sw.js に書き込む場所がない")
         return 1

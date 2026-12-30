@@ -4,6 +4,7 @@ python tests/e2e.py [スクリーンショットの保存先] [--live]
 --live を付けると、国立国会図書館サーチへの実際の検索も1回行う。
 """
 import functools
+import hashlib
 import http.server
 import re
 import sys
@@ -27,6 +28,8 @@ EMPTY = "<rss><channel></channel></rss>"
 
 
 stale = set()
+DATA = (ROOT / "tests" / "books.txt").read_bytes()
+DATA_LINE = f'const DATA = "{hashlib.sha256(DATA).hexdigest()[:16]}";'
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -37,6 +40,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"// old")
+        elif self.path in ("/data/books.txt", "/sw.js"):
+            sw = re.sub('const DATA = ".*";', DATA_LINE, (ROOT / "docs" / "sw.js").read_text(encoding="utf-8")).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain" if "books" in self.path else "text/javascript")
+            self.end_headers()
+            self.wfile.write(DATA if "books" in self.path else sw)
         else:
             super().do_GET()
 
@@ -121,6 +130,18 @@ def main():
         fits()
         shot("add")
 
+        # 本データから、著者とジャンルで探す
+        page.locator("#a-title").fill("")
+        page.locator("#a-genre").select_option("時代・歴史")
+        expect(page.locator("#s-list li")).to_have_count(1)
+        expect(page.locator("#s-list li")).to_contain_text("宮部みゆき")
+        expect(page.locator("#s-list li")).to_contain_text("ミステリー・時代・歴史・日本の小説")
+        page.locator("#a-genre").select_option("")
+        page.locator("#a-author").fill("ひがしのけいご")
+        expect(page.locator("#s-list li")).to_have_count(2)
+        shot("browse")
+        page.locator("#a-author").fill("")
+
         # 誤字のときは、分けて探し直す
         typo = "白夜光" if LIVE else "火事車"
         page.locator("#a-title").fill(typo)
@@ -159,6 +180,15 @@ def main():
         assert titles() == ["三体"], titles()
         page.locator("#state").select_option("all")
 
+        # 本データと結び付いた本を、ジャンルと著者で絞り込む
+        page.locator("#genre").select_option("ミステリー")
+        assert titles() == ["火車", "告白"], titles()
+        shot("genre")
+        page.locator("#author").select_option("湊かなえ")
+        assert titles() == ["告白"], titles()
+        page.locator("#genre").select_option("")
+        page.locator("#author").select_option("")
+
         # 一覧の検索
         page.locator("#query").fill("かしゃ")
         assert titles() == ["火車"], titles()
@@ -169,6 +199,10 @@ def main():
 
         # 編集と削除
         page.locator("#list .name", has_text="告白").click()
+        chip = page.locator("#e-genres").get_by_role("button", name="青春")
+        expect(page.locator("#e-genres [aria-pressed=true]")).to_have_text(["ミステリー", "日本の小説"])
+        chip.click()
+        expect(chip).to_have_attribute("aria-pressed", "true")
         page.locator("#e-memo").fill("友だちにすすめられた")
         for _ in range(3):
             page.locator("#e-title").press("Backspace")
@@ -235,6 +269,10 @@ def main():
         server.server_close()
         page.reload()
         assert len(titles()) == 14, titles()
+        tab("登録")
+        page.locator("#a-title").fill("ひみつ")
+        expect(page.locator("#s-list li")).to_contain_text("東野圭吾")
+        tab("一覧")
 
         # 読めない記録は残し、画面で知らせる
         page.evaluate("localStorage['reading-list'] = '{broken'")

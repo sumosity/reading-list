@@ -1,0 +1,65 @@
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GENRES, choices, formOf, makeBook, selectBooks } from "../docs/core.js";
+import { guessGenres, linkBook, parseLibrary, searchLibrary } from "../docs/library.js";
+
+const lib = parseLibrary(readFileSync(new URL("books.txt", import.meta.url), "utf8"));
+const find = (want) => searchLibrary(lib, want).items.map((x) => `${x.title}/${x.author}`);
+
+test("本データを読む", () => {
+  assert.equal(lib.works.length, 6);
+  const [it] = searchLibrary(lib, { title: "本所深川ふしぎ草紙" }).items;
+  assert.deepEqual([it.author, it.authorYomi, it.genres], ["宮部みゆき", "ミヤベミユキ", ["ミステリー", "時代・歴史", "日本の小説"]]);
+});
+
+test("題名は、読みでも誤字でも見つかる", () => {
+  assert.deepEqual(find({ title: "びゃくやこう" }), ["白夜行/東野圭吾"]);
+  assert.deepEqual(find({ title: "白夜光" }), ["白夜行/東野圭吾"]);
+  assert.ok(searchLibrary(lib, { title: "白夜光" }).best < 1);
+  assert.deepEqual(find({ title: "告白", author: "みなとかなえ" }), ["告白/湊かなえ", "告白/別の人"]);
+  assert.deepEqual(find({ title: "まったく違う題名" }), []);
+});
+
+test("著者とジャンルで探す。版の多い本を先にする", () => {
+  assert.deepEqual(find({ author: "東野圭悟" }), ["秘密/東野圭吾", "白夜行/東野圭吾"]);
+  assert.deepEqual(find({ author: "クリスティ" }), ["そして誰もいなくなった/アガサ・クリスティー"]);
+  assert.deepEqual(find({ genre: "時代・歴史" }), ["本所深川ふしぎ草紙/宮部みゆき"]);
+  assert.deepEqual(find({ genre: "海外の小説", title: "告白" }), []);
+  assert.equal(find({ genre: "ミステリー" }).length, 5);
+});
+
+test("登録した本を本データと結び付ける", () => {
+  assert.equal(linkBook(lib, { title: "白夜行", author: "" }).author, "東野圭吾");
+  assert.equal(linkBook(lib, { title: "告白", author: "" }), null);
+  assert.equal(linkBook(lib, { title: "告白", author: "湊 かなえ" }).author, "湊かなえ");
+  assert.equal(linkBook(lib, { title: "白夜行", author: "知らない人" }), null);
+});
+
+test("本データにない本は、分類番号と著者からジャンルを付ける", () => {
+  assert.deepEqual(guessGenres(lib, { title: "新しい本", author: "東野圭吾", ndc: "913.6" }), ["ミステリー", "日本の小説"]);
+  assert.deepEqual(guessGenres(lib, { title: "新しい本", author: "東野圭吾", ndc: "914.6" }), ["エッセイ"]);
+  assert.deepEqual(guessGenres(lib, { title: "料理の本", author: "知らない人", ndc: "596" }), ["料理"]);
+  assert.deepEqual(guessGenres(lib, { title: "パンの本", author: "", ndc: "596.63" }), ["料理", "お菓子・パン"]);
+  assert.deepEqual(["913.6", "933.7", "929.13", "949.83", "911.1", "910.26", "210", "383.8"].map(formOf), ["日本の小説", "海外の小説", "海外の小説", "海外の小説", "詩歌", "", "", "料理"]);
+});
+
+test("一覧をジャンルと著者で絞り込む", () => {
+  const books = [["白夜行", "東野圭吾", "ヒガシノケイゴ", ["ミステリー", "日本の小説"]], ["告白", "湊かなえ", "ミナトカナエ", ["ミステリー"]], ["土", "", "", null]]
+    .map(([title, author, authorYomi, genres], i) => makeBook({ title, author, authorYomi, genres, createdAt: 9 - i }));
+  const show = (o) => selectBooks(books, o).hits.map((b) => b.title);
+  assert.deepEqual(show({ genre: "ミステリー" }), ["白夜行", "告白"]);
+  assert.deepEqual(show({ genre: "ミステリー", author: "湊かなえ" }), ["告白"]);
+  assert.deepEqual(show({ query: "みすてりー ひがしの" }), ["白夜行"]);
+  assert.deepEqual(choices(books), { genres: ["ミステリー", "日本の小説"], authors: ["東野圭吾", "湊かなえ"] });
+});
+
+test("ジャンルのない前の形の記録も読める", () => {
+  assert.equal(makeBook({ title: "本" }).genres, null);
+  assert.deepEqual(makeBook({ title: "本", genres: ["SF", "知らない言葉", "恋愛"] }).genres, ["恋愛", "SF"]);
+});
+
+test("配信する本データは、アプリと同じジャンルを使う", () => {
+  const text = readFileSync(new URL("../docs/data/books.txt", import.meta.url), "utf8");
+  assert.equal(text.slice(0, text.indexOf("\n")), GENRES.join(","));
+});

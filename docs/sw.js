@@ -1,17 +1,23 @@
 // VERSIONとFILESは tools/stamp.py が配信ファイルの中身から計算して書き込む
-const VERSION = "01d98232bcef";
+const VERSION = "e12cc2bf8f44";
+const DATA = "e96d9620fa7b6977";
 const FILES = {
-  "app.js": "e39e9cc120b79c0d",
-  "core.js": "3d5a0d8ee4532337",
+  "app.js": "f7719660b703a341",
+  "core.js": "727a433eb2e42a5c",
   "icons/apple-touch-icon.png": "0dd3621bfd1755ce",
   "icons/icon-192.png": "c55a69e558b6ea21",
   "icons/icon-512.png": "9d3f0c22d0002005",
-  "./": "e45afae3deb1d13d",
+  "./": "46b890545a5c4d8d",
+  "library.js": "744be963658c8423",
   "manifest.webmanifest": "c689c9389e221066",
-  "style.css": "66cf3b314d7b18a1"
+  "style.css": "5784dff06525fb97",
+  "worker.js": "1cd615830d18d010"
 };
 
 const CACHE = `reading-list-${VERSION}`;
+// 本データは大きいので、使うときに取り込み、中身が変わるまで持ち続ける
+const DATA_PATH = "data/books.txt";
+const DATA_CACHE = `reading-list-data-${DATA}`;
 
 async function download(path, hash) {
   const res = await fetch(new Request(path, { cache: "reload" }));
@@ -35,7 +41,7 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
     for (const name of await caches.keys()) {
-      if (name.startsWith("reading-list-") && name !== CACHE) await caches.delete(name);
+      if (name.startsWith("reading-list-") && name !== CACHE && name !== DATA_CACHE) await caches.delete(name);
     }
     await self.clients.claim();
   })());
@@ -44,6 +50,21 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
+  if (url.href === new URL(DATA_PATH, registration.scope).href) {
+    e.respondWith((async () => {
+      const cache = await caches.open(DATA_CACHE);
+      const kept = await cache.match(DATA_PATH);
+      if (kept) return kept;
+      try {
+        const [, res] = await download(DATA_PATH, DATA);
+        await cache.put(DATA_PATH, res.clone()).catch(() => {});
+        return res;
+      } catch {
+        return fetch(e.request);
+      }
+    })());
+    return;
+  }
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const key = e.request.mode === "navigate" ? "./" : e.request;

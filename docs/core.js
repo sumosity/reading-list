@@ -1,5 +1,11 @@
 // 画面に依存しない処理。tests/core.test.mjs から検査する。
 
+// tools/genres.py と同じ順にする
+export const GENRES = [
+  "ミステリー", "料理", "お菓子・パン", "時代・歴史", "恋愛", "ホラー", "SF", "ファンタジー", "青春", "純文学", "エッセイ",
+  "ノンフィクション", "詩歌", "児童書", "ライトノベル", "日本の小説", "海外の小説",
+];
+
 const VARIANTS = new Map(Object.entries({
   澤: "沢", 邊: "辺", 邉: "辺", 齋: "斎", 齊: "斉", 髙: "高", 﨑: "崎", 廣: "広", 國: "国", 眞: "真", 櫻: "桜",
   龍: "竜", 濱: "浜", 嶋: "島", 嶌: "島", 壽: "寿", 惠: "恵", 學: "学", 會: "会", 藝: "芸", 靜: "静", 淺: "浅",
@@ -22,7 +28,7 @@ export function loose(text) {
 }
 
 // 「ケイ」と「ケー」、「コウ」と「コー」の違いもそろえる
-function sound(text) {
+export function sound(text) {
   return loose(text)
     .replace(/([エケセテネヘメレゲゼデベペ])イ/g, "$1")
     .replace(/([オコソトノホモヨロゴゾドボポ])ウ/g, "$1");
@@ -77,6 +83,8 @@ export function makeBook(fields, now = Date.now()) {
     authorYomi: text(fields.authorYomi),
     // 読みを調べ終えたか
     looked: fields.looked === true,
+    // null はまだ調べていないこと、空の配列はジャンルなしを表す
+    genres: Array.isArray(fields.genres) ? GENRES.filter((g) => fields.genres.includes(g)) : null,
     memo: typeof fields.memo === "string" ? fields.memo : "",
     bought: fields.bought === true,
     read: fields.read === true,
@@ -94,7 +102,7 @@ const STATES = {
 };
 
 // hits は探した言葉を含む本、maybe は誤字とみなせば当てはまる本
-export function selectBooks(books, { query = "", state = "all", sort = "new" } = {}) {
+export function selectBooks(books, { query = "", state = "all", sort = "new", genre = "", author: writer = "" } = {}) {
   const ja = new Intl.Collator("ja", { numeric: true });
   const title = (b) => b.yomi || b.title;
   const author = (b) => b.authorYomi || b.author;
@@ -104,19 +112,47 @@ export function selectBooks(books, { query = "", state = "all", sort = "new" } =
     // 著者のない本は最後に置く
     author: (a, b) => !a.author - !b.author || ja.compare(author(a), author(b)) || ja.compare(title(a), title(b)),
   };
-  const pool = books.filter(STATES[state] ?? STATES.all).sort(order[sort] ?? order.new);
+  const pool = books
+    .filter(STATES[state] ?? STATES.all)
+    .filter((b) => (!genre || b.genres?.includes(genre)) && (!writer || normalize(b.author) === normalize(writer)))
+    .sort(order[sort] ?? order.new);
   const terms = String(query).normalize("NFKC").split(/\s+/).filter((t) => loose(t));
   if (!terms.length) return { hits: pool, maybe: [] };
   const hits = [];
   const maybe = [];
   for (const b of pool) {
     const fields = [b.title, b.yomi, b.author, b.authorYomi, b.memo];
-    const has = (t) => fields.some((f) => loose(f).includes(loose(t)) || sound(f).includes(sound(t)));
+    const has = (t) => [...fields, ...(b.genres ?? [])].some((f) => loose(f).includes(loose(t)) || sound(f).includes(sound(t)));
     const near = (t) => fields.some((f) => distance(loose(t), loose(f)) <= allowed(loose(t)));
     if (terms.every(has)) hits.push(b);
     else if (terms.every((t) => has(t) || near(t))) maybe.push(b);
   }
   return { hits, maybe };
+}
+
+// 一覧の絞り込みに出すジャンルと著者。著者は読みの順に並べる
+export function choices(books) {
+  const authors = new Map();
+  for (const b of books) {
+    const key = normalize(b.author);
+    if (key && !authors.get(key)?.yomi) authors.set(key, { name: b.author, yomi: b.authorYomi });
+  }
+  const ja = new Intl.Collator("ja");
+  return {
+    genres: GENRES.filter((g) => books.some((b) => b.genres?.includes(g))),
+    authors: [...authors.values()].sort((a, b) => ja.compare(a.yomi || a.name, b.yomi || b.name)).map((a) => a.name),
+  };
+}
+
+// 日本十進分類法の番号から本の形を決める。文学と料理でなければ空
+export function formOf(ndc) {
+  if (/^596\.6/.test(ndc)) return "お菓子・パン";
+  if (/^(?:596|383\.8)/.test(ndc)) return "料理";
+  if (!/^9[1-9]\d/.test(ndc)) return "";
+  const kind = { 1: "詩歌", 3: "小説", 4: "エッセイ", 5: "エッセイ", 6: "ノンフィクション" };
+  if (/^(?:9[4678]9|929|99[1349])/.test(ndc)) return "海外の小説";
+  const form = kind[ndc[2]] ?? "";
+  return form === "小説" ? (ndc[1] === "1" ? "日本の小説" : "海外の小説") : form;
 }
 
 // 同じ題名で、著者が同じかどちらかが空なら同じ本とみなす
@@ -227,12 +263,13 @@ export function arrange(items, { title = "", author = "" }) {
     const extra = title ? Math.min(...[it.title, it.yomi].map((n) => Math.abs(loose(n).length - loose(title).length))) : 0;
     rows.push({ it, main: t ?? a ?? 0, sub: t === null ? 0 : a ?? 0, extra });
   }
-  rows.sort((x, y) => y.main - x.main || y.sub - x.sub || x.extra - y.extra || (title ? x.it.title.length - y.it.title.length : 0) || y.it.year.localeCompare(x.it.year));
+  rows.sort((x, y) => y.main - x.main || y.sub - x.sub || x.extra - y.extra || (title ? x.it.title.length - y.it.title.length : 0) || (y.it.count ?? 0) - (x.it.count ?? 0) || y.it.year.localeCompare(x.it.year));
   const near = rows.filter((r) => r.main >= NEAR);
   const best = near[0]?.main ?? 0;
   // 英語で探して日本語の題名が見つかったときは近さを測れないので、見つかったもので足りるとする
   const latin = /^[\x20-\x7e]+$/.test(title || author);
   return {
+    best,
     items: near.map((r) => r.it),
     rest: rows.map((r) => r.it),
     found: best >= 2,

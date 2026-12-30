@@ -1,4 +1,4 @@
-import { arrange, cleanAuthor, findSame, makeBook, normalize, parseLines, searchPlans, searchUrl, selectBooks } from "./core.js";
+import { GENRES, arrange, choices, cleanAuthor, findSame, makeBook, normalize, parseLines, searchPlans, searchUrl, selectBooks } from "./core.js";
 
 const KEY = "reading-list";
 const BROKEN = `${KEY}.broken-`;
@@ -67,6 +67,7 @@ function addBooks(items) {
   const added = items.map((it, i) => makeBook({ ...it, createdAt: now - i }, now));
   books.push(...added);
   save();
+  linkBooks();
   navigator.storage?.persist?.().catch(() => {});
   return () => {
     const ids = new Set(added.map((b) => b.id));
@@ -80,6 +81,56 @@ function updateBook(id, changes) {
   if (i < 0) return;
   books[i] = { ...books[i], ...changes, updatedAt: Date.now() };
   save();
+}
+
+// ---- 本データ ----
+
+let library = null;
+let libraryJobs = new Map();
+
+// 本データを使えないときは null を返す
+function askLibrary(job, value) {
+  if (library === false) return Promise.resolve(null);
+  if (!library) {
+    const stop = () => {
+      library = false;
+      for (const done of libraryJobs.values()) done(null);
+      libraryJobs.clear();
+    };
+    try {
+      library = new Worker("worker.js", { type: "module" });
+    } catch {
+      stop();
+      return Promise.resolve(null);
+    }
+    library.onerror = stop;
+    library.onmessage = ({ data: { id, result } }) => {
+      libraryJobs.get(id)?.(result);
+      libraryJobs.delete(id);
+    };
+  }
+  return new Promise((done) => {
+    const id = crypto.getRandomValues(new Uint32Array(1))[0];
+    libraryJobs.set(id, done);
+    library.postMessage({ id, job, value });
+  });
+}
+
+// ジャンルを調べていない本を、本データの本と結び付ける
+async function linkBooks() {
+  const asked = books.filter((b) => !b.genres).map(({ id, title, author }) => ({ id, title, author }));
+  if (!asked.length) return;
+  const found = await askLibrary("link", asked);
+  if (!found) return;
+  let changed = false;
+  asked.forEach((was, i) => {
+    const hit = found[i];
+    const now = books.find((b) => b.id === was.id);
+    if (!hit || !now || now.genres || now.title !== was.title || now.author !== was.author) return;
+    Object.assign(now, { genres: hit.genres, author: now.author || hit.author, yomi: hit.yomi || now.yomi, authorYomi: hit.authorYomi || now.authorYomi, looked: true });
+    changed = true;
+  });
+  if (changed) save();
 }
 
 // ---- お知らせ ----
@@ -124,8 +175,8 @@ function notices() {
 
 // ---- 一覧 ----
 
-function name(item) {
-  return el("span", {}, item.title, item.author && el("small", { textContent: item.author }));
+function name(item, more = "") {
+  return el("span", {}, item.title, item.author && el("small", { textContent: item.author }), more && el("small", { textContent: more }));
 }
 
 function checkButton(kind, label, book) {
@@ -153,8 +204,23 @@ function bookRow(book) {
     checkButton("bought", "買った", book), checkButton("read", "読んだ", book));
 }
 
+function fillSelect(select, label, values) {
+  const now = select.value;
+  const all = now && !values.includes(now) ? [now, ...values] : values;
+  if (select.options.length !== all.length + 1 || all.some((v, i) => select.options[i + 1].value !== v)) {
+    select.replaceChildren(new Option(label, ""), ...all.map((v) => new Option(v, v)));
+    select.value = now;
+  }
+  select.classList.toggle("on", Boolean(now));
+}
+
 function render() {
-  const { hits, maybe } = selectBooks(books, { query: $("query").value, state: $("state").value, sort: $("sort").value });
+  const { genres, authors } = choices(books);
+  fillSelect($("genre"), "ジャンル", genres);
+  fillSelect($("author"), "著者", authors);
+  const { hits, maybe } = selectBooks(books, {
+    query: $("query").value, state: $("state").value, sort: $("sort").value, genre: $("genre").value, author: $("author").value,
+  });
   $("notices").replaceChildren(...notices());
   // 操作していたボタンのフォーカスを、描き直した後も保つ
   const focused = document.activeElement?.closest?.(".check")?.getAttribute("aria-label");
@@ -166,7 +232,7 @@ function render() {
   $("none").textContent = books.length ? "見つかりません" : "まだ本がありません";
 }
 
-for (const id of ["query", "state", "sort"]) $(id).addEventListener("input", render);
+for (const id of ["query", "state", "sort", "genre", "author"]) $(id).addEventListener("input", render);
 
 // ---- 画面の切り替え ----
 
@@ -177,6 +243,8 @@ function show(view) {
     if (on) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
+  // 本データの読み込みを先に始めておく
+  if (view === "add") askLibrary("link", []);
   scrollTo(0, 0);
 }
 for (const b of document.querySelectorAll("nav button")) b.onclick = () => show(b.dataset.view);
@@ -192,10 +260,21 @@ function openEdit(id) {
   $("e-title").value = book.title;
   $("e-author").value = book.author;
   $("e-memo").value = book.memo;
+  drawGenres();
   $("edit").showModal();
   // 開いただけでキーボードを出さない
   document.activeElement?.blur();
 }
+
+function drawGenres() {
+  const chosen = books.find((b) => b.id === editing)?.genres ?? [];
+  for (const b of $("e-genres").querySelectorAll("button")) b.setAttribute("aria-pressed", chosen.includes(b.textContent));
+}
+$("e-genres").append(...GENRES.map((g) => el("button", { type: "button", textContent: g, onclick: () => {
+  const chosen = books.find((b) => b.id === editing)?.genres ?? [];
+  updateBook(editing, { genres: GENRES.filter((x) => (x === g) !== chosen.includes(x)) });
+  drawGenres();
+} })));
 
 // 題名と著者は書き終えたときに確定する。題名が空なら元のままにする
 function commitEdit() {
@@ -207,6 +286,7 @@ function commitEdit() {
   if (title === book.title && author === book.author) return;
   // 前の題名と著者の読みは合わなくなるので、調べ直す
   updateBook(editing, { title, author, yomi: "", authorYomi: "", looked: false });
+  linkBooks().then(drawGenres);
 }
 $("e-title").onchange = $("e-author").onchange = commitEdit;
 $("e-memo").oninput = (e) => updateBook(editing, { memo: e.target.value });
@@ -254,17 +334,18 @@ async function askNdl(plan, signal) {
     year: get(item, "issued").match(/\d{4}/)?.[0] ?? "",
     yomi: get(item, "titleTranscription"),
     authorYomi: cleanAuthor(get(item, "creatorTranscription")),
+    ndc: [...item.getElementsByTagNameNS("*", "subject")].find((s) => /NDC/.test(s.getAttribute("xsi:type")))?.textContent.trim() ?? "",
   }));
 }
 
 // ---- 登録 ----
 
-const SHOWN = 30;
+const SHOWN = 100;
 let suggest = null;
 let suggestTimer;
 
 function wanted() {
-  return { title: $("a-title").value.trim(), author: $("a-author").value.trim() };
+  return { title: $("a-title").value.trim(), author: $("a-author").value.trim(), genre: $("a-genre").value };
 }
 
 function clearSuggest() {
@@ -278,19 +359,32 @@ function clearSuggest() {
 async function runSuggest() {
   const want = wanted();
   clearSuggest();
-  if (Math.max(want.title.length, want.author.length) < 2) return;
+  if (!want.genre && !want.title && [...want.author].length < 2) return;
   const control = new AbortController();
   suggest = control;
   const timer = setTimeout(() => control.abort(), 90000);
   const cap = (text) => { $("s-cap").textContent = text; };
-  const all = [];
-  let result = arrange([], want);
   cap("検索中…");
+  const kept = await askLibrary("search", want);
+  if (suggest !== control) return;
+  const all = [...(kept?.items ?? [])];
+  $("s-list").replaceChildren(...all.map(suggestRow));
+  // 本データで足りるときは、国立国会図書館サーチに尋ねない
+  if (want.genre || (want.title ? kept?.best === 4 : kept?.best >= 2) || Math.max([...want.title].length, [...want.author].length) < 2) {
+    clearTimeout(timer);
+    suggest = null;
+    cap(!all.length ? "候補がありません" : kept.best >= 1 ? "候補" : "もしかして");
+    return;
+  }
+  let result = arrange(all, want);
+  const plans = searchPlans(want);
   try {
-    for (const plan of searchPlans(want)) {
+    // 似た題名が本データにあれば、入力どおりの題名を1回だけ確かめる
+    for (const plan of all.length ? plans.slice(0, 1) : plans) {
       const items = await askNdl(plan, control.signal);
+      const genres = await askLibrary("guess", items);
       if (suggest !== control) return;
-      all.push(...items);
+      all.push(...items.map((it, i) => ({ ...it, genres: genres?.[i] ?? null })));
       result = arrange(all, want);
       $("s-list").replaceChildren(...result.items.slice(0, SHOWN).map(suggestRow));
       if (result.enough) break;
@@ -330,14 +424,15 @@ function suggestRow(item) {
   };
   button.onclick = add;
   draw();
-  return el("li", {}, el("button", { className: "name", type: "button", onclick: add }, name(item)), button);
+  return el("li", {}, el("button", { className: "name", type: "button", onclick: add }, name(item, item.genres?.join("・"))), button);
 }
 
-for (const id of ["a-title", "a-author"]) {
+$("a-genre").append(new Option("", ""), ...GENRES.map((g) => new Option(g, g)));
+for (const id of ["a-title", "a-author", "a-genre"]) {
   $(id).addEventListener("input", () => {
     $("a-save").disabled = !wanted().title;
     clearSuggest();
-    suggestTimer = setTimeout(runSuggest, 1000);
+    suggestTimer = setTimeout(runSuggest, 700);
   });
 }
 $("add-form").onsubmit = (e) => {
@@ -346,8 +441,9 @@ $("add-form").onsubmit = (e) => {
   runSuggest();
 };
 $("a-save").onclick = () => {
-  const item = wanted();
+  const { genre, ...item } = wanted();
   if (!item.title) return;
+  if (genre) item.genres = [genre];
   if (findSame(books, item)) {
     toast("登録済みです");
     return;
@@ -431,7 +527,9 @@ async function lookUpReadings() {
       const same = items.filter((it) => it.yomi && normalize(it.title.split(" : ")[0]) === normalize(book.title));
       const hit = same.find((it) => normalize(it.author) === normalize(book.author)) ?? same[0];
       const now = books.find((b) => b.id === book.id);
+      const [genres] = (hit && !now?.genres && await askLibrary("guess", [{ ...hit, author: hit.author || book.author }])) || [];
       if (now?.title !== book.title || now.author !== book.author) continue;
+      if (genres?.length) now.genres = genres;
       Object.assign(now, { looked: true, yomi: hit?.yomi ?? "", authorYomi: book.author ? hit?.authorYomi ?? "" : "" });
       save();
     } catch {
@@ -483,6 +581,7 @@ addEventListener("storage", (e) => {
 
 show("list");
 render();
+linkBooks();
 lookUpReadings();
 
 if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});

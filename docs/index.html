@@ -19,7 +19,11 @@
 
 <main id="v-list">
   <div class="top">
-    <input id="query" type="search" placeholder="検索" aria-label="検索" autocomplete="off" enterkeyhint="search">
+    <div class="find">
+      <input id="query" type="search" placeholder="検索" aria-label="検索" autocomplete="off" enterkeyhint="search">
+      <select id="genre" aria-label="ジャンル"></select>
+      <select id="author" aria-label="著者"></select>
+    </div>
     <div class="head">
       <select id="state" aria-label="絞り込み">
         <option value="all">すべて</option>
@@ -47,6 +51,7 @@
   <form id="add-form">
     <label>タイトル<input id="a-title" autocomplete="off" enterkeyhint="search"></label>
     <label>著者（任意）<input id="a-author" autocomplete="off" enterkeyhint="search"></label>
+    <label>ジャンル（任意）<select id="a-genre"></select></label>
     <div class="row">
       <button id="to-bulk" class="link" type="button">まとめて登録</button>
       <button id="a-save" class="btn" type="button" disabled>登録</button>
@@ -68,6 +73,7 @@
 <main id="v-set" hidden>
   <fieldset id="colors"><legend>背景色</legend></fieldset>
   <p class="credit">書誌検索：国立国会図書館サーチAPI</p>
+  <p class="credit">本データ：<a href="https://ndlsearch.ndl.go.jp/">国立国会図書館サーチ</a>の国立国会図書館の書誌（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）と<a href="https://www.wikidata.org/">Wikidata</a>（CC0）を加工</p>
 </main>
 
 <nav>
@@ -82,7 +88,8 @@
   <form id="edit-form">
     <label>タイトル<input id="e-title" autocomplete="off"></label>
     <label>著者（任意）<input id="e-author" autocomplete="off"></label>
-    <label>メモ<textarea id="e-memo" rows="5"></textarea></label>
+    <fieldset id="e-genres"><legend>ジャンル</legend></fieldset>
+    <label>メモ<textarea id="e-memo" rows="3"></textarea></label>
     <div class="row">
       <button id="e-delete" class="link" type="button">削除</button>
       <button id="e-close" class="btn" type="button">閉じる</button>
