@@ -21,6 +21,20 @@ export function loose(text) {
   return normalize(text).replace(/ー/g, "").replace(/./gu, (c) => SMALL[c] ?? VARIANTS.get(c) ?? c);
 }
 
+// 「ケイ」と「ケー」、「コウ」と「コー」の違いもそろえる
+function sound(text) {
+  return loose(text)
+    .replace(/([エケセテネヘメレゲゼデベペ])イ/g, "$1")
+    .replace(/([オコソトノホモヨロゴゾドボポ])ウ/g, "$1");
+}
+
+// 「ノルウェー」→「ノルウェイ」、「ノルウェイ」→「ノルウェー」。違いがなければ空
+function swapLong(text) {
+  const kana = /([エェケセテネヘメレゲゼデベペ])([ーイ])/g;
+  const swapped = text.normalize("NFKC").replace(kana, (_, e, long) => e + (long === "ー" ? "イ" : "ー"));
+  return swapped === text.normalize("NFKC") ? "" : swapped;
+}
+
 // text の中で word に最も近い部分との違いの数(1文字の置き換え・抜け・余分を1とする)
 export function distance(word, text) {
   const w = [...word];
@@ -91,14 +105,16 @@ export function selectBooks(books, { query = "", state = "all", sort = "new" } =
     author: (a, b) => !a.author - !b.author || ja.compare(author(a), author(b)) || ja.compare(title(a), title(b)),
   };
   const pool = books.filter(STATES[state] ?? STATES.all).sort(order[sort] ?? order.new);
-  const terms = String(query).normalize("NFKC").split(/\s+/).map(loose).filter(Boolean);
+  const terms = String(query).normalize("NFKC").split(/\s+/).filter((t) => loose(t));
   if (!terms.length) return { hits: pool, maybe: [] };
   const hits = [];
   const maybe = [];
   for (const b of pool) {
-    const fields = [b.title, b.yomi, b.author, b.authorYomi, b.memo].map(loose);
-    if (terms.every((t) => fields.some((f) => f.includes(t)))) hits.push(b);
-    else if (terms.every((t) => fields.some((f) => distance(t, f) <= allowed(t)))) maybe.push(b);
+    const fields = [b.title, b.yomi, b.author, b.authorYomi, b.memo];
+    const has = (t) => fields.some((f) => loose(f).includes(loose(t)) || sound(f).includes(sound(t)));
+    const near = (t) => fields.some((f) => distance(loose(t), loose(f)) <= allowed(loose(t)));
+    if (terms.every(has)) hits.push(b);
+    else if (terms.every((t) => has(t) || near(t))) maybe.push(b);
   }
   return { hits, maybe };
 }
@@ -166,18 +182,22 @@ function halves(text) {
 // 国会図書館に尋ねる条件を、試す順に並べる。近い本が十分に見つかるまで先へ進む
 export function searchPlans({ title, author }) {
   if (title && author) return [{ title, author }, { author }, { title }];
-  if (title) return [{ title }, ...halves(title).map((h) => ({ title: h }))];
+  if (title) return [title, swapLong(title), ...halves(title)].filter(Boolean).map((t) => ({ title: t }));
   if (author) return [{ author }, ...halves(author).map((h) => ({ author: h }))];
   return [];
 }
 
 // 2以上は探した言葉を含む。1未満は近さで、0に近いほど遠い
 export function closeness(want, names) {
-  const w = loose(want);
+  return Math.max(measure(want, names, loose), measure(want, names, sound));
+}
+
+function measure(want, names, even) {
+  const w = even(want);
   if (!w) return 0;
   return Math.max(...names.map((name) => {
-    const main = loose(String(name ?? "").split(/ [:=;] /)[0]);
-    const all = loose(name);
+    const main = even(String(name ?? "").split(/ [:=;] /)[0]);
+    const all = even(name);
     if (!all) return 0;
     if (main === w) return 4;
     if (all.startsWith(w)) return 3;

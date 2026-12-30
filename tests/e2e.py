@@ -66,6 +66,8 @@ def main():
             body = RSS if asked[-1] in ("火車", "火事", "落ちる") else EMPTY
             if asked[-1] == "落ちる":
                 route.abort()
+            elif asked == ["火車"]:
+                route.fulfill(status=429, headers={"Access-Control-Allow-Origin": "*"})
             else:
                 route.fulfill(body=body, content_type="text/xml", headers={"Access-Control-Allow-Origin": "*"})
 
@@ -129,7 +131,7 @@ def main():
             assert titles("#s-list")[0] == "火車"
             page.locator("#a-title").fill("落ちる")
             expect(page.locator("#s-cap")).to_have_text("検索できませんでした")
-            errors[:] = [e for e in errors if "ERR_FAILED" not in e]
+            errors[:] = [e for e in errors if "ERR_FAILED" not in e and "429" not in e]
 
         # 入力したまま登録。同じ本は登録しない
         page.locator("#a-title").fill("とても長い題名の本" * 6)

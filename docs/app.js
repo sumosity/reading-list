@@ -237,11 +237,12 @@ $("e-delete").onclick = () => {
 // ---- 国立国会図書館サーチ ----
 
 async function askNdl(plan, signal) {
-  let res = await fetch(searchUrl(plan), { signal, referrerPolicy: "no-referrer" });
-  if (res.status === 429) {
-    // 混んでいるときは、少し待って1回だけ尋ね直す
-    await sleep(5000);
+  let res;
+  // 混んでいるときは、間を延ばしながら尋ね直す
+  for (const wait of [3000, 5000, 8000, 12000, 0]) {
     res = await fetch(searchUrl(plan), { signal, referrerPolicy: "no-referrer" });
+    if (res.status !== 429 || !wait) break;
+    await sleep(wait);
   }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const xml = new DOMParser().parseFromString(await res.text(), "text/xml");

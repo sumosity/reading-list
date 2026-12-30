@@ -17,18 +17,18 @@ const find = (query) => {
 };
 
 test("表記の違いがあっても見つける", () => {
-  for (const q of ["のるうぇい", "ノルウエイ", "ﾉﾙｳｪｲ"]) assert.deepEqual(find(q)[0], ["ノルウェイの森"], q);
+  for (const q of ["のるうぇい", "ノルウエイ", "ﾉﾙｳｪｲ", "ノルウェーの森"]) assert.deepEqual(find(q)[0], ["ノルウェイの森"], q);
   for (const q of ["かしゃ", "カシヤ", "みやべ", "図書館"]) assert.deepEqual(find(q)[0], ["火車"], q);
   assert.deepEqual(find("1q84")[0], ["1Q84"]);
   assert.deepEqual(find("村上　森")[0], ["ノルウェイの森"]);
   assert.deepEqual(find("斎藤")[0], ["西遊記"]);
+  assert.equal(c.selectBooks([book({ title: "夜のうみ" })], { query: "うみ" }).hits.length, 1);
   assert.equal(find("・")[0].length, books.length);
 });
 
 test("少しの誤字は「もしかして」に出す", () => {
   assert.deepEqual(find("白夜光"), [[], ["白夜行"]]);
   assert.deepEqual(find("東野圭悟"), [[], ["白夜行"]]);
-  assert.deepEqual(find("ノルウェーの森"), [[], ["ノルウェイの森"]]);
   assert.deepEqual(find("みやべみゆい"), [[], ["火車"]]);
   assert.deepEqual(find("ない本"), [[], []]);
   assert.deepEqual(find("火星"), [[], []]);
@@ -115,9 +115,10 @@ test("著者だけでも、英語でも探せる", () => {
   assert.deepEqual([r.items.length, r.rest.length, r.enough], [0, 1, true]);
 });
 
-test("尋ねる条件は多くても3つ", () => {
+test("尋ねる条件は多くても4つ", () => {
   assert.deepEqual(c.searchPlans({ title: "白夜光", author: "" }).map((p) => p.title), ["白夜光", "白夜", "夜光"]);
   assert.deepEqual(c.searchPlans({ title: "", author: "東野圭悟" }).map((p) => p.author), ["東野圭悟", "東野", "圭悟"]);
+  assert.deepEqual(c.searchPlans({ title: "ノルウェーの森", author: "" }).map((p) => p.title), ["ノルウェーの森", "ノルウェイの森", "ノルウェ", "ェーの森"]);
   assert.equal(c.searchPlans({ title: "a", author: "b" }).length, 3);
   assert.deepEqual(c.searchPlans({ title: "", author: "" }), []);
   const p = new URL(c.searchUrl({ title: "火車&x=1" })).searchParams;
