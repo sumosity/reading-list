@@ -1,6 +1,6 @@
 // VERSIONとFILESは tools/stamp.py が配信ファイルの中身から計算して書き込む
-const VERSION = "1024f9732b09";
-const DATA = "3530beeda0129710";
+const VERSION = "bca8ad12e7b7";
+const DATA = "80efb3159af928bc";
 const FILES = {
   "app.js": "87a0a8a1e1a95f63",
   "core.js": "5777ecd9e569faad",
