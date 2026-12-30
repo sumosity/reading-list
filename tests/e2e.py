@@ -327,9 +327,14 @@ def main():
         assert page.evaluate("localStorage['reading-list.bg']") == "blue"
         page.locator("#toast-undo").click()
         assert saved() == before
-        page.locator("#query").fill("@backup")
-        page.locator("#k-text").fill('{"books":[{"title":"一冊だけ"}]}')
+        tab("登録")
+        page.locator("#a-title").fill("@backup")
+        assert page.locator("#a-title").input_value() == ""
+        page.locator("#k-text").fill('{"books":[{"title":"秘密","author":"東野圭吾","genres":["SF","日本の小説"]},{"title":"告白","author":"湊かなえ","genres":["SF"],"tagged":true}]}')
         page.locator("#k-restore").click()
+        # 登録した本のジャンルは本データにそろえ、画面で直したジャンルは変えない
+        expect(page.locator("#genre option[value=ミステリー]")).to_be_attached(timeout=15000)
+        assert [b["genres"] for b in saved()] == [["ミステリー", "日本の小説"], ["SF"]], saved()
         page.locator("#query").fill("@backup")
         page.locator("#k-file").set_input_files(str(kept))
         expect(page.locator("#k-text")).to_have_value(copied)

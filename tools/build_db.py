@@ -70,6 +70,7 @@ def main():
         for r in wiki[part]:
             wiki_work[fold(r["author"]), fold(r["title"])] |= genres(r["genre"], G.WIKIDATA)
     hand = {fold(k): v for k, v in G.BY_AUTHOR.items()}
+    works_by_title = {fold(t): set(g) for t, g in G.WORKS.items()}
     adult = {fold(a) for a in G.ADULT_AUTHORS.split()}
 
     works, names, seen, skipped = {}, collections.defaultdict(collections.Counter), set(), collections.Counter()
@@ -94,7 +95,7 @@ def main():
         title = re.sub(r"\s*(?:マルチメディア)?DAISY図書.*$", "", re.split(r" [:=;] ", b["t"])[0]).strip()
         if not title:
             continue
-        yomi = re.sub(r"\s", "", re.split(r" [:=;] ", b["k"])[0])
+        yomi = re.sub(r"(?:マルチメディア)?DAISYトショ.*$", "", re.sub(r"\s", "", re.split(r" [:=;] ", b["k"])[0]))
         w = works.setdefault((key, fold(title)), {"t": collections.Counter(), "k": yomi, "n": 0, "child": 0, "vanity": 0, "pocket": False, "own": set(), "form": collections.Counter()})
         w["t"][title] += 1
         w["n"] += 1
@@ -134,9 +135,16 @@ def main():
                 tags |= w["own"] & {"料理", "お菓子・パン"}
             if form.endswith("小説"):
                 own = w["own"] | (wiki_work.get((fold_name, folded), set()) - {"エッセイ", "児童書"})
-                tags |= own or default
-                if own and not own - {"ライトノベル", "恋愛", "青春", "ファンタジー"}:
-                    tags |= default
+                if own - {"ライトノベル", "恋愛", "青春", "ファンタジー", "料理", "お菓子・パン", "日常もの"}:
+                    # 事件や怪談の本は、本屋や商店街が舞台でも日常の話としない
+                    tags |= own - {"日常もの"}
+                else:
+                    tags |= own | default
+                known = next((g for t, g in works_by_title.items() if folded.startswith(t)), None)
+                if known:
+                    tags = {form} | known | tags & {"児童書", "ライトノベル"}
+                if "お菓子・パン" in tags:
+                    tags.add("料理")
             # ミステリーと料理は広く、ほかは文庫になった本と版を重ねた本を入れる
             keep = "料理" in tags or w["n"] >= 2 or "ミステリー" in tags and total >= 2
             if not tags & {"ミステリー", "料理"}:

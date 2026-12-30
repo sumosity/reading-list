@@ -116,8 +116,8 @@ function askLibrary(job, value) {
   });
 }
 
-// ジャンルが付いていないか足りない本を、本データの本と結び付ける。画面で直したジャンルは変えない
-const isLoose = (b) => !b.tagged && (b.genres?.length ?? 0) < 2;
+// 登録した本を本データの本と結び付け、ジャンルと読みをそろえる。画面で直したジャンルは変えない
+const isLoose = (b) => !b.tagged;
 async function linkBooks() {
   const asked = books.filter(isLoose).map(({ id, title, author }) => ({ id, title, author }));
   if (!asked.length) return;
@@ -130,7 +130,9 @@ async function linkBooks() {
     if (!hit || !now || !isLoose(now) || now.title !== was.title || now.author !== was.author) return;
     // 英字の著者名は、日本語の名前に替える
     const author = /^[\x20-\u024f]*$/.test(now.author) ? hit.author : now.author;
-    Object.assign(now, { genres: hit.genres, author, yomi: hit.yomi || now.yomi, authorYomi: hit.authorYomi || now.authorYomi, looked: true });
+    const next = { genres: hit.genres, author, yomi: hit.yomi || now.yomi, authorYomi: hit.authorYomi || now.authorYomi, looked: true };
+    if (Object.keys(next).every((k) => String(next[k]) === String(now[k]))) return;
+    Object.assign(now, next);
     changed = true;
   });
   if (changed) save();
@@ -366,6 +368,8 @@ function saveSearches() {
 }
 
 function remember(want) {
+  // 記号だけの条件は残さない
+  if (!/[\p{L}\p{N}]/u.test(want.title + want.author) && !want.genre) return;
   searches = addSearch(searches, want, draft);
   draft = searches[0];
   saveSearches();
@@ -687,10 +691,12 @@ $("colors").append(...COLORS.map(([id, label, code]) => {
 
 // ---- バックアップ ----
 
-// 一覧の検索欄に合言葉を入れると開く
-$("query").addEventListener("input", () => {
-  if (!["@backup", "@バックアップ"].includes($("query").value.normalize("NFKC").trim().toLowerCase())) return;
-  $("query").value = "";
+// 一覧の検索欄か、登録のタイトル欄に合言葉を入れると開く
+for (const field of [$("query"), $("a-title")]) field.addEventListener("input", () => {
+  if (!["@backup", "@バックアップ"].includes(field.value.normalize("NFKC").trim().toLowerCase())) return;
+  field.value = "";
+  $("a-save").disabled = true;
+  clearSuggest();
   render();
   $("k-text").value = $("k-msg").textContent = "";
   $("backup").showModal();
@@ -743,6 +749,7 @@ $("k-form").onsubmit = (e) => {
   };
   put(data);
   $("backup").close();
+  show("list");
   toast(`${books.length}冊に入れ替えました`, () => put(before));
 };
 
