@@ -217,10 +217,36 @@ export function withoutVolume(title) {
   return title.replace(/\s+(?:[上中下]巻?|第?\d+巻?|前編|後編)$/, "");
 }
 
-export function searchUrl({ title = "", author = "" }) {
+// ---- 検索の履歴 ----
+
+const KEPT = 15;
+const wantKey = (w) => [w.title, w.author, w.genre].map((v) => normalize(v)).join("|");
+
+export const findSearch = (list, want) => list.find((s) => wantKey(s) === wantKey(want));
+
+// 探した条件を先頭に足す。old は書きかけの条件で、入れ替える。お気に入りは数に入れず、消さない
+export function addSearch(list, want, old = null) {
+  const same = findSearch(list, want);
+  const entry = same ?? { title: want.title, author: want.author, genre: want.genre, star: false, found: [], foundAt: 0 };
+  const rest = list.filter((s) => s !== same && (s.star || s !== old));
+  let n = 0;
+  return [entry, ...rest].filter((s) => s.star || ++n <= KEPT);
+}
+
+export function readSearches(data) {
+  if (!Array.isArray(data)) return [];
+  const text = (v) => (typeof v === "string" ? v : "");
+  return data.filter((s) => s && typeof s === "object").map((s) => ({
+    title: text(s.title), author: text(s.author), genre: GENRES.includes(s.genre) ? s.genre : "", star: s.star === true,
+    found: (Array.isArray(s.found) ? s.found : []).filter((b) => b && typeof b.title === "string"), foundAt: Number(s.foundAt) || 0,
+  })).filter((s) => s.title || s.author || s.genre);
+}
+
+export function searchUrl({ title = "", author = "", from = "" }) {
   const p = new URLSearchParams({ mediatype: "books", dpid: "iss-ndl-opac", cnt: "200" });
   if (title) p.set("title", title);
   if (author) p.set("creator", author);
+  if (from) p.set("from", from);
   return `https://ndlsearch.ndl.go.jp/api/opensearch?${p}`;
 }
 

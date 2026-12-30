@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GENRES, arrange, choices, formOf, makeBook, pickAuthor, selectBooks } from "../docs/core.js";
+import { GENRES, addSearch, arrange, choices, formOf, makeBook, pickAuthor, selectBooks } from "../docs/core.js";
 import { guessGenres, linkBook, parseLibrary, searchLibrary } from "../docs/library.js";
 
 const lib = parseLibrary(readFileSync(new URL("books.txt", import.meta.url), "utf8"));
@@ -73,6 +73,19 @@ test("上下巻の小説を、同じ題名の冊子より先に出し、版ご�
   const r = arrange([x("メアリー", "東宝ステラ", "", []), x("メアリー 上", "ウィアー", "933.7", ["海外の小説"]), x("メアリー 上", "ウィアー", "933.7", ["SF", "海外の小説"])], { title: "メアリー" });
   assert.deepEqual(r.items.map((i) => i.title), ["メアリー 上", "メアリー"]);
   assert.deepEqual(r.items[0].genres, ["SF", "海外の小説"]);
+});
+
+test("検索の履歴は、書きかけを入れ替え、お気に入りを残す", () => {
+  const w = (author) => ({ title: "", author, genre: "" });
+  let list = addSearch([], w("東野"));
+  list = addSearch(list, w("東野圭吾"), list[0]);
+  assert.deepEqual(list.map((s) => s.author), ["東野圭吾"]);
+  list[0].star = true;
+  for (let i = 0; i < 20; i++) list = addSearch(list, w(`著者${i}`));
+  assert.equal(list.length, 16);
+  assert.equal(list.at(-1).author, "東野圭吾");
+  list = addSearch(list, w("東野 圭吾"));
+  assert.deepEqual([list.length, list[0].author, list[0].star], [16, "東野圭吾", true]);
 });
 
 test("一覧をジャンルと著者で絞り込む", () => {

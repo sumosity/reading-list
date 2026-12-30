@@ -1,4 +1,4 @@
-import { GENRES, arrange, choices, cleanAuthor, pickAuthor, findSame, makeBook, normalize, parseLines, searchPlans, searchUrl, selectBooks, withoutVolume } from "./core.js";
+import { GENRES, addSearch, arrange, choices, cleanAuthor, pickAuthor, findSame, findSearch, makeBook, normalize, parseLines, readSearches, searchPlans, searchUrl, selectBooks, withoutVolume } from "./core.js";
 
 const KEY = "reading-list";
 const BROKEN = `${KEY}.broken-`;
@@ -334,6 +334,7 @@ async function askNdl(plan, signal) {
   return [...xml.getElementsByTagName("item")].map((item) => ({
     title: [get(item, "title"), get(item, "volume")].filter(Boolean).join(" "),
     author: pickAuthor(get(item, "creator"), get(item, "description").match(/責任表示：(.*?)<\/li>/)?.[1]),
+    issued: get(item, "issued"),
     year: get(item, "issued").match(/\d{4}/)?.[0] ?? "",
     yomi: get(item, "titleTranscription"),
     authorYomi: cleanAuthor(get(item, "creatorTranscription")),
@@ -348,6 +349,100 @@ const SHOWN = 100;
 let suggest = null;
 let suggestTimer;
 
+// ---- 検索の履歴 ----
+
+const HISTORY = `${KEY}.searches`;
+let searches = [];
+try {
+  searches = readSearches(JSON.parse(localStorage.getItem(HISTORY)));
+} catch { /* 読めないときは空から始める */ }
+// 入力の途中で残した条件。続きを入れたら入れ替える
+let draft = null;
+
+function saveSearches() {
+  try {
+    localStorage.setItem(HISTORY, JSON.stringify(searches));
+  } catch { /* 履歴は残らなくても、ほかの動きに影響しない */ }
+}
+
+function remember(want) {
+  searches = addSearch(searches, want, draft);
+  draft = searches[0];
+  saveSearches();
+  drawSearches();
+}
+
+function starButton(button, search) {
+  const on = Boolean(search?.star);
+  button.textContent = on ? "★" : "☆";
+  button.setAttribute("aria-pressed", on);
+  button.onclick = () => {
+    search.star = !search.star;
+    saveSearches();
+    drawSearches();
+  };
+  return button;
+}
+
+// 入力が空のときは履歴を、あるときは候補の上のボタンを出す
+function drawSearches() {
+  const want = wanted();
+  const empty = !want.title && !want.author && !want.genre;
+  $("h-list").hidden = !empty;
+  $("h-list").replaceChildren(...[...searches.filter((s) => s.star), ...searches.filter((s) => !s.star)].map((s) => {
+    const words = [s.title, s.author, s.genre].filter(Boolean);
+    const open = () => {
+      $("a-title").value = s.title;
+      $("a-author").value = s.author;
+      $("a-genre").value = s.genre;
+      $("a-save").disabled = !s.title;
+      draft = null;
+      runSuggest();
+    };
+    const star = el("button", { className: "star", type: "button" });
+    star.setAttribute("aria-label", `お気に入り：${words.join(" ")}`);
+    return el("li", {}, el("button", { className: "name", type: "button", onclick: open }, el("span", {}, words.join("　"))), starButton(star, s));
+  }));
+  const now = !empty && !suggest && findSearch(searches, want);
+  $("s-star").hidden = !now;
+  $("s-new").hidden = !now || !want.author || Boolean(want.title);
+  if (now) starButton($("s-star"), now);
+}
+
+// 去年からの本を国立国会図書館サーチに尋ね、履歴と一緒に残す
+$("s-new").onclick = async () => {
+  const want = wanted();
+  const search = findSearch(searches, want);
+  if (!search) return;
+  const control = new AbortController();
+  suggest = control;
+  const timer = setTimeout(() => control.abort(), 90000);
+  drawSearches();
+  $("s-cap").textContent = "検索中…";
+  let failed = false;
+  try {
+    const items = await askNdl({ author: want.author, from: `${new Date().getFullYear() - 1}-01` }, control.signal);
+    const genres = await askLibrary("guess", items);
+    const all = items.map((it, i) => ({ ...it, genres: genres?.[i] ?? null }));
+    const { rest } = arrange(all, { author: want.author });
+    const month = (it) => { const [y, m = 0] = it.issued.match(/\d+/g) ?? [0]; return y * 100 + Number(m); };
+    search.found = rest.filter((it) => !want.genre || it.genres?.includes(want.genre)).sort((a, b) => month(b) - month(a)).slice(0, 50);
+    search.foundAt = Date.now();
+    saveSearches();
+  } catch {
+    failed = true;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (suggest !== control) return;
+  suggest = null;
+  if (!failed) await runSuggest();
+  else {
+    $("s-cap").textContent = navigator.onLine === false ? "オフラインです" : "検索できませんでした";
+    drawSearches();
+  }
+};
+
 function wanted() {
   return { title: $("a-title").value.trim(), author: $("a-author").value.trim(), genre: $("a-genre").value };
 }
@@ -358,6 +453,7 @@ function clearSuggest() {
   suggest = null;
   $("s-cap").textContent = "";
   $("s-list").replaceChildren();
+  drawSearches();
 }
 
 async function runSuggest() {
@@ -371,13 +467,16 @@ async function runSuggest() {
   cap("検索中…");
   const kept = await askLibrary("search", want);
   if (suggest !== control) return;
-  const all = [...(kept?.items ?? [])];
+  // 前に探した新刊は、発行の年と月を付けて先に出す
+  const fresh = want.title ? [] : findSearch(searches, want)?.found ?? [];
+  const all = [...fresh, ...(kept?.items ?? []).filter((it) => !findSame(fresh, it))];
   $("s-list").replaceChildren(...all.map(suggestRow));
   // 本データで足りるときは、国立国会図書館サーチに尋ねない
   if (want.genre || (want.title ? kept?.best === 4 : kept?.best >= 2) || Math.max([...want.title].length, [...want.author].length) < 2) {
     clearTimeout(timer);
     suggest = null;
-    cap(!all.length ? "候補がありません" : kept.best >= 1 ? "候補" : "もしかして");
+    cap(!all.length ? "候補がありません" : fresh.length || kept.best >= 1 ? "候補" : "もしかして");
+    if (all.length) remember(want);
     return;
   }
   let result = arrange(all, want);
@@ -404,6 +503,7 @@ async function runSuggest() {
   if (items.length) {
     $("s-list").replaceChildren(...items.map(suggestRow));
     cap(result.found ? "候補" : "もしかして");
+    remember(want);
   } else if ($("s-cap").textContent === "検索中…") {
     cap("候補がありません");
   }
@@ -428,13 +528,15 @@ function suggestRow(item) {
   };
   button.onclick = add;
   draw();
-  return el("li", {}, el("button", { className: "name", type: "button", onclick: add }, name(item, item.genres?.join("・"))), button);
+  return el("li", {}, el("button", { className: "name", type: "button", onclick: add }, name(item, [item.issued, item.genres?.join("・")].filter(Boolean).join("　"))), button);
 }
 
 $("a-genre").append(new Option("", ""), ...GENRES.map((g) => new Option(g, g)));
 for (const id of ["a-title", "a-author", "a-genre"]) {
   $(id).addEventListener("input", () => {
-    $("a-save").disabled = !wanted().title;
+    const want = wanted();
+    $("a-save").disabled = !want.title;
+    if (!want.title && !want.author && !want.genre) draft = null;
     clearSuggest();
     suggestTimer = setTimeout(runSuggest, 700);
   });
@@ -454,6 +556,7 @@ $("a-save").onclick = () => {
   }
   toast("登録しました", addBooks([item]));
   $("add-form").reset();
+  draft = null;
   $("a-save").disabled = true;
   clearSuggest();
 };
@@ -466,6 +569,7 @@ function showBulk(on) {
   rows = null;
   $("bulk").hidden = !on;
   $("add-form").hidden = on;
+  $("h-list").classList.toggle("off", on);
   drawBulk();
   // 戻ったときは、残っている入力で探し直す
   if (on) clearSuggest();
@@ -588,6 +692,7 @@ addEventListener("storage", (e) => {
 
 show("list");
 render();
+drawSearches();
 linkBooks();
 lookUpReadings();
 

@@ -49,16 +49,21 @@
 
 <main id="v-add" hidden>
   <form id="add-form">
-    <label>タイトル<input id="a-title" autocomplete="off" enterkeyhint="search"></label>
-    <label>著者（任意）<input id="a-author" autocomplete="off" enterkeyhint="search"></label>
+    <label>タイトル<input id="a-title" type="search" autocomplete="off" enterkeyhint="search"></label>
+    <label>著者（任意）<input id="a-author" type="search" autocomplete="off" enterkeyhint="search"></label>
     <label>ジャンル（任意）<select id="a-genre"></select></label>
     <div class="row">
       <button id="to-bulk" class="link" type="button">まとめて登録</button>
       <button id="a-save" class="btn" type="button" disabled>登録</button>
     </div>
   </form>
-  <p id="s-cap" class="cap" role="status"></p>
+  <div class="cap line">
+    <span id="s-cap" role="status"></span>
+    <button id="s-new" class="link" type="button" hidden>新刊を探す</button>
+    <button id="s-star" class="star" type="button" aria-label="お気に入り" hidden></button>
+  </div>
   <ul id="s-list"></ul>
+  <ul id="h-list" aria-label="検索の履歴"></ul>
 
   <form id="bulk" hidden>
     <textarea id="b-text" rows="10" placeholder="1行に1冊" aria-label="1行に1冊"></textarea>

@@ -70,6 +70,10 @@ def main():
 
         def ndl(route):
             q = parse_qs(urlsplit(route.request.url).query)
+            if "from" in q:
+                new = RSS.replace("火車の話 &lt;img src=x onerror=alert(1)&gt;", "東野の新刊").replace("別, 人", "東野, 圭吾").replace("2020.1", "2026.3")
+                route.fulfill(body=new, content_type="text/xml", headers={"Access-Control-Allow-Origin": "*"})
+                return
             asked.append(q.get("title", [""])[0])
             # 「火車」を含む条件だけに答える。誤字の「火事車」には0件を返す
             body = RSS if asked[-1] in ("火車", "火事", "落ちる") else EMPTY
@@ -143,7 +147,21 @@ def main():
         page.locator("#a-genre").select_option("")
         page.locator("#a-author").fill("ひがしのけいご")
         expect(page.locator("#s-list li")).to_have_count(2)
+        page.locator("#s-new").click()
+        expect(page.locator("#s-list li")).to_have_count(4)
+        expect(page.locator("#s-list li").first).to_contain_text("東野の新刊")
+        page.locator("#s-star").click()
+        expect(page.locator("#s-star")).to_have_text("★")
         shot("browse")
+        # 入力を消すと履歴が出て、押すと新刊も一緒にすぐ出る
+        page.locator("#a-author").fill("")
+        expect(page.locator("#h-list li").first).to_contain_text("ひがしのけいご")
+        shot("history")
+        page.reload()
+        tab("登録")
+        page.locator("#h-list .name").first.click()
+        expect(page.locator("#s-list li")).to_have_count(4)
+        expect(page.locator("#s-star")).to_have_text("★")
         page.locator("#a-author").fill("")
 
         # まとめて登録から戻ると、候補が出直す
