@@ -1,17 +1,17 @@
 // VERSIONとFILESは tools/stamp.py が配信ファイルの中身から計算して書き込む
-const VERSION = "5b4f5e81666b";
+const VERSION = "1a7791201bee";
 const DATA = "cbb269bc770f5ce2";
 const FILES = {
-  "app.js": "d5a69543e73dbbf1",
-  "core.js": "a5984ff9e0f1cff7",
+  "app.js": "f6c4f7d69e046321",
+  "core.js": "0ba10e61a7abd9af",
   "icons/apple-touch-icon.png": "0dd3621bfd1755ce",
   "icons/icon-192.png": "c55a69e558b6ea21",
   "icons/icon-512.png": "9d3f0c22d0002005",
   "./": "19948c1b4c155a74",
-  "library.js": "3521ecaee5a255c8",
+  "library.js": "4a9fe8b2d92108b8",
   "manifest.webmanifest": "c689c9389e221066",
   "style.css": "9a96d6e5427ab353",
-  "worker.js": "f6aaf07149f5b0f4"
+  "worker.js": "06bbb7e2080d9cbf"
 };
 
 const CACHE = `reading-list-${VERSION}`;

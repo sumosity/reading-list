@@ -154,18 +154,38 @@ function splits(line) {
 // 人の名前らしくない言葉。題名の一部を著者と取り違えないために使う
 const PHRASE = /\d|の[\u4e00-\u9fffァ-ヶ]/;
 
+// 題名か読みが同じ本を、登録した本の著者、小説、版の多い順に返す。副題まで入れた題名は、題名の部分が1人の著者の本に決まるときだけ返す
+function sameTitle(lib, title, own) {
+  const mine = new Set(own.map(sound));
+  const worth = (w) => 2 * mine.has(w.author.keys[0]) + names(lib.order, w.bits).some((g) => g.endsWith("小説"));
+  const word = sound(withoutVolume(title));
+  if (!word) return [];
+  const order = (list) => list.filter((w) => w.author.name).sort((a, b) => (b.keys[0] === word) - (a.keys[0] === word) || worth(b) - worth(a) || b.count - a.count);
+  const same = order(lib.works.filter((w) => w.keys.includes(word)));
+  if (same.length) return same;
+  const parts = titleParts(title).map(sound);
+  const part = order(lib.works.filter((w) => parts.includes(w.keys[0])));
+  return new Set(part.map((w) => w.author)).size === 1 ? part.slice(0, 1) : [];
+}
+
 // 題名と著者の順番や区切り方が違っていても、本データと登録した本の著者から正しく分ける。maybe は著者の候補、cuts は分け方の候補
-// fill が false なら、空の著者を埋めない
+// 題名だけのときは、いちばん当てはまりそうな本の著者を入れる。fill が false なら入れない
 export function settle(lib, { title, author = "" }, own = [], fill = true) {
   const pairs = author ? [[title, author], [author, title]] : splits(title);
   const link = (t, a) => linkBook(lib, { title: t, author: a });
   for (const [t, a] of pairs) {
     const hit = link(t, a);
-    if (hit) return { title: t, author: sameAuthor(lib, hit.author, own) ?? hit.author, maybe: [] };
+    if (hit) return { title: t, author: sameAuthor(lib, hit.author, own) ?? hit.author, genres: hit.genres, maybe: [] };
   }
   if (!author) {
-    const only = fill && link(title, "");
-    if (only) return { title, author: sameAuthor(lib, only.author, own) ?? only.author, maybe: [] };
+    const [best, ...others] = fill ? sameTitle(lib, title, own) : [];
+    if (best) {
+      const names = [best, ...others].map((w) => sameAuthor(lib, w.author.name, own) ?? w.author.name);
+      // 読みで入れた題名は、本の題名に替える
+      const word = sound(withoutVolume(title));
+      const whole = best.keys[0] !== word && best.keys[1] === word;
+      return { title: whole ? best.title : title, author: names[0], genres: toItem(lib, best).genres, maybe: [...new Set(names)].slice(1, 4) };
+    }
   }
   for (const [t, a] of pairs) {
     const name = (author || !PHRASE.test(a)) && sameAuthor(lib, a, own);

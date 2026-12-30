@@ -303,8 +303,8 @@ export function readSearches(data) {
   })).filter((s) => s.title || s.author || s.genre);
 }
 
-export function searchUrl({ title = "", author = "", from = "" }) {
-  const p = new URLSearchParams({ mediatype: "books", dpid: "iss-ndl-opac", cnt: "200" });
+export function searchUrl({ title = "", author = "", from = "" }, count = 200) {
+  const p = new URLSearchParams({ mediatype: "books", dpid: "iss-ndl-opac", cnt: count });
   if (title) p.set("title", title);
   if (author) p.set("creator", author);
   if (from) p.set("from", from);
@@ -323,6 +323,25 @@ function halves(text) {
 export function titleParts(title) {
   const parts = title.normalize("NFKC").split(/[\s:~〜]+/).filter((p) => [...loose(p)].length >= 3);
   return parts.length > 1 || (parts.length && loose(parts[0]) !== loose(title)) ? parts.sort((a, b) => b.length - a.length) : [];
+}
+
+// 同じ題名の本を、著者ごとに1冊ずつ返す。登録した本の著者（own）、小説、版の多い順に並べる
+export function sameBooks(items, title, own = []) {
+  const mine = new Set(own.map(sound));
+  const want = loose(withoutVolume(title));
+  const authors = new Map();
+  for (const it of items) {
+    if (!it.author || loose(withoutVolume(it.title.split(/ [:=;] /)[0])) !== want) continue;
+    const key = sound(it.author);
+    const old = authors.get(key);
+    const story = formOf(it.ndc).endsWith("小説");
+    if (!old) authors.set(key, { item: it, story, n: 1 });
+    else {
+      old.n++;
+      if (story && !old.story) Object.assign(old, { item: it, story });
+    }
+  }
+  return [...authors.values()].sort((a, b) => mine.has(sound(b.item.author)) - mine.has(sound(a.item.author)) || b.story - a.story || b.n - a.n).map((x) => x.item);
 }
 
 // 国会図書館に尋ねる条件を、試す順に並べる。近い本が十分に見つかるまで先へ進む

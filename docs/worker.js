@@ -10,7 +10,7 @@ const JOBS = {
   search: searchLibrary,
   link: (lib, books) => books.map((b) => linkBook(lib, b) ?? linkAuthor(lib, b.author)),
   authors: (lib, { name, own }) => findAuthors(lib, name, own),
-  settle: (lib, { items, own, fill }) => items.map((it) => settle(lib, it, own, fill)),
+  settle: (lib, { items, own }) => items.map((it) => settle(lib, it, own, it.fill)),
   guess: (lib, books) => books.map((b) => guessGenres(lib, b)),
 };
 

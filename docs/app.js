@@ -1,4 +1,4 @@
-import { GENRES, addSearch, arrange, choices, cleanAuthor, pickAuthor, findSame, findSearch, knownAuthor, makeBook, normalize, packBackup, parseLines, readBackup, readSearches, searchPlans, searchUrl, selectBooks, withoutVolume } from "./core.js";
+import { GENRES, addSearch, arrange, choices, cleanAuthor, pickAuthor, findSame, findSearch, knownAuthor, makeBook, normalize, packBackup, parseLines, readBackup, readSearches, sameBooks, searchPlans, searchUrl, selectBooks, titleParts, withoutVolume } from "./core.js";
 
 const KEY = "reading-list";
 const BROKEN = `${KEY}.broken-`;
@@ -333,10 +333,18 @@ $("e-delete").onclick = () => {
 
 async function askNdl(plan, signal) {
   let res;
-  // 混んでいるときは、間を延ばしながら尋ね直す
+  let failed = 0;
+  // 混んでいるときは、間を延ばしながら尋ね直す。サーバーに一時保存された応答には、ブラウザーで読めないものがある。
+  // 失敗したら、件数を1つ減らした別のURLで尋ね直して、それを避ける
   for (const wait of [3000, 5000, 8000, 12000, 0]) {
-    res = await fetch(searchUrl(plan), { signal, referrerPolicy: "no-referrer" });
-    if (res.status !== 429 || !wait) break;
+    try {
+      res = await fetch(searchUrl(plan, 200 - failed), { signal, referrerPolicy: "no-referrer" });
+      if (res.status !== 429 || !wait) break;
+    } catch (err) {
+      if (signal.aborted || navigator.onLine === false || ++failed > 2) throw err;
+      await sleep(1000);
+      continue;
+    }
     await sleep(wait);
   }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -601,6 +609,7 @@ function showBulk(on) {
   if (on) {
     clearSuggest();
     drawBulk();
+    settleRows(rows.filter((r) => !r.settled));
   } else runSuggest();
 }
 
@@ -620,7 +629,7 @@ function drawBulk() {
     const item = { title: row.title.trim(), author: row.author.trim() };
     const text = !item.title ? "" : findSame(books, item) ? "登録済み" : findSame(seen, item) ? "同じ本があります" : "";
     row.skip = !item.title || Boolean(text);
-    row.view.note.textContent = text;
+    row.view.note.textContent = text || row.state || row.extra?.genres?.join("・") || "";
     row.view.as.value = row.as;
     row.view.remove.hidden = !isFilled(row);
     if (item.title) seen.push(item);
@@ -635,20 +644,24 @@ function drawBulk() {
 }
 
 function addRow({ title = "", author = "", memo = "", as = "wanted" }) {
-  const row = { title, author, memo, as, settled: false, turn: 0 };
+  // fill：著者を自動で入れてよいか。auto：著者を自動で入れたか。extra：見つけた本のジャンルと読み
+  const row = { title, author, memo, as, settled: false, fill: !author, auto: false, extra: null, state: "", turn: 0 };
   const input = (key, label) => el("input", {
     type: "text", value: row[key], placeholder: label, autocomplete: "off", enterKeyHint: "next", ariaLabel: label,
     oninput: (e) => {
       row[key] = e.target.value;
-      row.settled = false;
+      Object.assign(row, { settled: false, extra: null, state: "", fill: key === "title" && (row.auto || !row.author.trim()) });
+      // 題名を直したら、前の題名に合わせて入れた著者を消す
+      if (key === "title" && row.auto) row.author = row.view.author.value = "";
+      row.auto = false;
       drawBulk();
       hint(row, key);
     },
-    onchange: () => settleRows([row], key === "title"),
+    onchange: () => settleRows([row]),
     onkeydown: (e) => {
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();
-      (key === "title" ? row.view.author : rows[rows.indexOf(row) + 1]?.view.title)?.focus();
+      (key === "title" && !row.author ? row.view.author : rows[rows.indexOf(row) + 1]?.view.title)?.focus();
     },
   });
   const view = row.view = {
@@ -671,9 +684,9 @@ function addRow({ title = "", author = "", memo = "", as = "wanted" }) {
   return row;
 }
 
-function putRow(row, { title = row.title, author = row.author }) {
+function putRow(row, { title = row.title, author = row.author, genres = null, yomi = "", authorYomi = "" }) {
   row.turn++;
-  Object.assign(row, { title, author, settled: true });
+  Object.assign(row, { title, author, settled: true, fill: false, auto: false, state: "", extra: genres ? { genres, yomi, authorYomi, looked: Boolean(yomi) } : null });
   row.view.title.value = title;
   row.view.author.value = author;
 }
@@ -699,24 +712,80 @@ async function hint(row, key) {
   const word = row[key].trim();
   let items = [];
   if (key === "author" && word) items = (await askLibrary("authors", { name: word, own: ownAuthors(row) }) ?? []).map((author) => ({ author }));
-  if (key === "title" && [...word].length > 1) items = (await askLibrary("search", { title: word, author: row.author.trim() }))?.items.slice(0, 4).map(({ title, author }) => ({ title, author })) ?? [];
-  if (row.turn === turn) drawHints(row, items);
+  if (key === "title" && [...word].length > 1) items = (await askLibrary("search", { title: word, author: row.author.trim() }))?.items ?? [];
+  if (row.turn !== turn) return;
+  // 同じ題名の本があれば、その場で著者とジャンルを入れる
+  const own = ownAuthors(row);
+  const worth = (it) => 2 * own.includes(it.author) + Boolean(it.genres?.some((g) => g.endsWith("小説")));
+  const [hit] = key === "title" && row.fill ? items.filter((it) => normalize(it.title) === normalize(word)).sort((a, b) => worth(b) - worth(a)) : [];
+  if (hit) {
+    row.author = row.view.author.value = hit.author;
+    Object.assign(row, { auto: true, extra: { genres: hit.genres, yomi: hit.yomi, authorYomi: hit.authorYomi, looked: Boolean(hit.yomi) } });
+    items = items.filter((it) => it !== hit);
+    drawBulk();
+  }
+  drawHints(row, items.slice(0, 4));
 }
 
 // 題名と著者を分け、著者の書き方をそろえる。決められないときは候補を出す
-async function settleRows(list, fill = true) {
+async function settleRows(list) {
   const asked = list.filter((r) => r.title.trim());
   if (!asked.length) return;
   const turns = asked.map((r) => ++r.turn);
-  const found = await askLibrary("settle", { items: asked.map((r) => ({ title: r.title.trim(), author: r.author.trim() })), own: ownAuthors(asked.length === 1 ? asked[0] : null), fill });
+  const found = await askLibrary("settle", { items: asked.map((r) => ({ title: r.title.trim(), author: r.author.trim(), fill: r.fill })), own: ownAuthors(asked.length === 1 ? asked[0] : null) });
   asked.forEach((row, i) => {
     if (row.turn !== turns[i]) return;
+    const { fill, auto, author } = row;
+    if (found) putRow(row, found[i]);
     row.settled = true;
+    row.auto = auto || fill && row.author !== author;
+    if (fill && !row.author) lookUpRow(row, found?.[i].cuts);
     if (!found) return;
-    putRow(row, found[i]);
     drawHints(row, [...found[i].maybe.filter((author) => author !== row.author).map((author) => ({ author })), ...(found[i].cuts ?? [])]);
   });
   drawBulk();
+}
+
+// 本データにない題名を、国立国会図書館サーチに1冊ずつ尋ねて、著者とジャンルを入れる
+let asking = Promise.resolve();
+let waiting = 0;
+function lookUpRow(row, cuts = []) {
+  const turn = row.turn;
+  const title = row.title.trim();
+  const part = titleParts(title)[0];
+  const plans = [...cuts, { title }, ...(part ? [{ title: part, whole: title }] : [])];
+  row.state = "検索中…";
+  waiting++;
+  asking = asking.then(async () => {
+    const near = [];
+    for (const plan of plans) {
+      if (row.turn !== turn) return;
+      const control = new AbortController();
+      const timer = setTimeout(() => control.abort(), 90000);
+      const items = await askNdl({ title: withoutVolume(plan.title), author: plan.author }, control.signal).finally(() => clearTimeout(timer));
+      // 続けて尋ねるときは、間を空ける
+      await sleep(1000);
+      const genres = await askLibrary("guess", items);
+      const all = items.map((it, i) => ({ ...it, genres: genres?.[i] ?? null })).filter((it) => it.author);
+      if (row.turn !== turn) return;
+      const [best, ...others] = sameBooks(all, plan.title, ownAuthors(row));
+      if (best && !(plan.whole && others.length)) {
+        const typed = plan.whole ?? plan.title;
+        putRow(row, { ...best, title: typed });
+        row.auto = true;
+        drawHints(row, others.slice(0, 3).map((it) => ({ ...it, title: typed })));
+        return;
+      }
+      near.push(...arrange(all, { title: plan.title }).items);
+    }
+    row.state = near.length ? "" : "見つかりません";
+    if (near.length) drawHints(row, near.slice(0, 4));
+  }).catch(() => {
+    if (row.turn === turn) row.state = navigator.onLine === false ? "オフラインです" : "検索できませんでした";
+  }).finally(() => {
+    waiting--;
+    if (rows.includes(row)) drawBulk();
+  });
 }
 
 function setRows(items) {
@@ -761,9 +830,9 @@ $("b-as").onchange = () => {
 $("bulk").onsubmit = async (e) => {
   e.preventDefault();
   $("b-next").disabled = true;
-  await settleRows(rows.filter((r) => !r.settled), false);
+  await settleRows(rows.filter((r) => !r.settled));
   drawBulk();
-  const items = rows.filter((r) => !r.skip).map((r) => ({ title: r.title.trim(), author: r.author.trim(), memo: r.memo, bought: r.as !== "wanted", read: r.as === "read" }));
+  const items = rows.filter((r) => !r.skip).map((r) => ({ ...r.extra, title: r.title.trim(), author: r.author.trim(), memo: r.memo, bought: r.as !== "wanted", read: r.as === "read" }));
   if (!items.length) return;
   setRows([]);
   $("b-as").value = "wanted";
@@ -785,7 +854,7 @@ try {
 async function lookUpReadings() {
   for (;;) {
     await sleep(8000);
-    if (document.hidden || navigator.onLine === false || suggest || editing) continue;
+    if (document.hidden || navigator.onLine === false || suggest || editing || waiting) continue;
     const book = books.find((b) => !b.looked);
     if (!book) continue;
     const control = new AbortController();
@@ -793,12 +862,15 @@ async function lookUpReadings() {
     try {
       const items = await askNdl({ title: withoutVolume(book.title), author: book.author }, control.signal);
       const same = items.filter((it) => it.yomi && normalize(it.title.split(" : ")[0]) === normalize(book.title));
+      const [only, other] = sameBooks(items, book.title);
       const hit = same.find((it) => normalize(it.author) === normalize(book.author)) ?? same[0];
       const now = books.find((b) => b.id === book.id);
       const [genres] = (hit && !now?.genres && await askLibrary("guess", [{ ...hit, author: hit.author || book.author }])) || [];
       if (now?.title !== book.title || now.author !== book.author) continue;
       if (genres?.length) now.genres = genres;
       Object.assign(now, { looked: true, yomi: hit?.yomi ?? "", authorYomi: hit?.authorYomi || now.authorYomi });
+      // 著者を入れずに登録した本は、同じ題名の本の著者が1人だけなら入れる
+      if (!now.author && only && !other) Object.assign(now, { author: only.author, authorYomi: only.authorYomi });
       save();
     } catch {
       // 混雑や通信の不調が続かないよう、間を空ける

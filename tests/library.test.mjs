@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GENRES, addSearch, arrange, choices, formOf, makeBook, pickAuthor, selectBooks } from "../docs/core.js";
+import { GENRES, addSearch, arrange, choices, formOf, makeBook, pickAuthor, sameBooks, selectBooks } from "../docs/core.js";
 import { findAuthors, guessGenres, linkBook, parseLibrary, searchLibrary, settle } from "../docs/library.js";
 
 const lib = parseLibrary(readFileSync(new URL("books.txt", import.meta.url), "utf8"));
@@ -114,11 +114,22 @@ test("書き方がばらばらの行を、題名と著者に分ける", () => {
   assert.equal(read("湊かなえ", "告白"), "告白/湊かなえ");
   assert.equal(read("白夜行"), "白夜行/東野圭吾");
   assert.equal(read("白夜行", "", [], false), "白夜行/");
+  assert.equal(read("びゃくやこう"), "白夜行/東野圭吾");
+  assert.equal(read("白夜行 上"), "白夜行 上/東野圭吾");
+  assert.equal(read("白夜行 雪のなかの二人"), "白夜行 雪のなかの二人/東野圭吾");
   assert.equal(read("本データにない本 宮部みゆき"), "本データにない本/宮部みゆき");
   assert.equal(read("知らない本 知らない人"), "知らない本 知らない人/");
   assert.equal(read("知らない本 新しい人", "", ["新しい人"]), "知らない本/新しい人");
   assert.equal(read("知らない本", "アガサクリスティ"), "知らない本/アガサ・クリスティー");
   assert.equal(read("知らない本", "Agatha Christie"), "知らない本/アガサ・クリスティー");
+});
+
+test("国立国会図書館サーチの結果から、同じ題名の本を著者ごとに選ぶ", () => {
+  const it = (title, author, ndc = "") => ({ title, author, ndc });
+  const pick = (items, title) => sameBooks(items, title).map((x) => x.author);
+  assert.deepEqual(pick([it("母性", "研究者", "367"), it("母性", "研究者", "367"), it("母性", "作家", "913.6"), it("母性愛", "別人"), it("母性", "")], "母性"), ["作家", "研究者"]);
+  assert.deepEqual(pick([it("本 : 副題", "甲"), it("本 2", "乙")], "本 上"), ["甲", "乙"]);
+  assert.deepEqual(pick([], "本"), []);
 });
 
 test("知らない著者の行には、分け方の候補を出す", () => {
@@ -130,7 +141,10 @@ test("知らない著者の行には、分け方の候補を出す", () => {
 });
 
 test("著者の表記揺れをそろえ、決められないときは候補を出す", () => {
-  assert.deepEqual(settle(lib, { title: "告白", author: "" }), { title: "告白", author: "", maybe: ["湊かなえ", "別の人"], cuts: [] });
+  const auto = settle(lib, { title: "告白", author: "" });
+  assert.deepEqual([auto.author, auto.maybe, auto.genres], ["湊かなえ", ["別の人"], ["ミステリー", "日本の小説"]]);
+  assert.equal(settle(lib, { title: "告白", author: "" }, ["別の人"]).author, "別の人");
+  assert.deepEqual(settle(lib, { title: "告白", author: "" }, [], false), { title: "告白", author: "", maybe: ["湊かなえ", "別の人"], cuts: [] });
   assert.deepEqual(settle(lib, { title: "知らない本", author: "東野圭悟" }), { title: "知らない本", author: "東野圭悟", maybe: ["東野圭吾"] });
   assert.equal(settle(lib, { title: "白夜行", author: "東野 圭吾" }, ["東野圭吾"]).author, "東野圭吾");
   assert.deepEqual(findAuthors(lib, "ひがし"), ["東野圭吾"]);

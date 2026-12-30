@@ -74,12 +74,16 @@ def main():
                 new = RSS.replace("火車の話 &lt;img src=x onerror=alert(1)&gt;", "東野の新刊").replace("別, 人", "東野, 圭吾").replace("2020.1", "2026.3")
                 route.fulfill(body=new, content_type="text/xml", headers={"Access-Control-Allow-Origin": "*"})
                 return
+            # 一時保存された応答が読めないことがある
+            if q.get("title") == ["火車"] and q["cnt"] == ["200"] and "火車" in asked:
+                route.fulfill(body=RSS, content_type="text/xml")
+                return
             asked.append(q.get("title", [""])[0])
             # 「火車」を含む条件だけに答える。誤字の「火事車」には0件を返す
             body = RSS if asked[-1] in ("火車", "火事", "落ちる") else EMPTY
             if asked[-1] == "落ちる":
                 route.abort()
-            elif asked == ["火車"]:
+            elif asked[-1] == "火車" and asked.count("火車") == 1:
                 route.fulfill(status=429, headers={"Access-Control-Allow-Origin": "*"})
             else:
                 route.fulfill(body=body, content_type="text/xml", headers={"Access-Control-Allow-Origin": "*"})
@@ -184,6 +188,9 @@ def main():
         # まとめて登録で、1冊ずつ候補と状態を選んで入れる。書きかけは開き直しても残る
         page.locator("#to-bulk").click()
         first_title, first_author = entry.nth(0).get_by_label("タイトル"), entry.nth(0).get_by_label("著者")
+        first_title.fill("秘密")
+        expect(first_author).to_have_value("東野圭吾")
+        expect(entry.nth(0)).to_contain_text("ミステリー")
         first_title.fill("びゃくや")
         entry.nth(0).locator(".hints button", has_text="白夜行").click()
         expect(first_title).to_have_value("白夜行")
@@ -197,6 +204,17 @@ def main():
         expect(entry.nth(1).get_by_label("著者")).to_have_value("東野圭吾")
         entry.nth(1).get_by_label("状態").select_option("wanted")
         expect(page.locator("#b-as")).to_have_value("mixed")
+        # 題名だけで、本データにない本の著者も国立国会図書館サーチから入る。見つからなければ手で入れられる
+        if not LIVE:
+            entry.nth(2).get_by_label("タイトル").fill("火車")
+            entry.nth(2).get_by_label("タイトル").press("Enter")
+            expect(entry.nth(2).get_by_label("著者")).to_have_value("宮部みゆき", timeout=15000)
+            entry.nth(2).get_by_label("タイトル").fill("どこにもない本")
+            expect(entry.nth(2).get_by_label("著者")).to_have_value("")
+            entry.nth(2).get_by_label("タイトル").press("Enter")
+            expect(entry.nth(2)).to_contain_text("見つかりません")
+            entry.nth(2).get_by_label("著者").fill("手で入れた人")
+        entry.nth(2).get_by_label("著者").fill("")
         entry.nth(2).get_by_label("タイトル").fill("三体")
         expect(entry.nth(2)).to_contain_text("登録済み")
         expect(page.locator("#b-next")).to_have_text("2冊を登録")
@@ -228,8 +246,8 @@ def main():
             assert asked[-3:] == ["火事車", "火事", "事車"], asked
             assert titles("#s-list")[0] == "火車"
             page.locator("#a-title").fill("落ちる")
-            expect(page.locator("#s-cap")).to_have_text("検索できませんでした")
-            errors[:] = [e for e in errors if "ERR_FAILED" not in e and "429" not in e]
+            expect(page.locator("#s-cap")).to_have_text("検索できませんでした", timeout=20000)
+            errors[:] = [e for e in errors if not re.search("ERR_FAILED|429|CORS", e)]
 
         # 入力したまま登録。同じ本は登録しない
         page.locator("#a-title").fill("とても長い題名の本" * 6)
