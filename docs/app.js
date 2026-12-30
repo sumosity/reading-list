@@ -8,7 +8,11 @@ const COLORS = [
   ["pink", "ピンク", "#fbeef1"], ["gray", "グレー", "#eeeeee"], ["black", "黒", "#151515"],
 ];
 const $ = (id) => document.getElementById(id);
-const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// signal が中断されたら、待つのをやめる
+const sleep = (ms, signal) => new Promise((ok) => {
+  setTimeout(ok, ms);
+  signal?.addEventListener("abort", ok, { once: true });
+});
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -19,7 +23,8 @@ function el(tag, props = {}, ...children) {
 // ---- 保存 ----
 
 let saveFailed = false;
-let saveLocked = false;
+// 読めなかった記録の原文。別の名前で残せるまで持ち、その間は上書きしない
+let unread = null;
 let books = load();
 
 function load() {
@@ -31,11 +36,12 @@ function load() {
     if (!Array.isArray(data.books)) throw new Error("形式が違う");
     return data.books.filter((b) => b && typeof b === "object").map((b) => makeBook(b));
   } catch {
-    // 読めない記録は別の名前で残す。残せないときは、上書きしないよう保存を止める
+    // 読めない記録は別の名前で残す。残せないときは、保存のたびに残し直す
     try {
       if (raw && !brokenKeys().some((k) => localStorage.getItem(k) === raw)) localStorage.setItem(BROKEN + Date.now(), raw);
     } catch {
-      saveLocked = saveFailed = true;
+      unread = raw;
+      saveFailed = true;
     }
     return [];
   }
@@ -51,7 +57,8 @@ function brokenKeys() {
 
 function save() {
   try {
-    if (saveLocked) throw new Error("読めない記録を退避できていない");
+    if (unread) localStorage.setItem(BROKEN + Date.now(), unread);
+    unread = null;
     localStorage.setItem(KEY, JSON.stringify({ version: 1, books }));
     saveFailed = false;
   } catch {
@@ -66,6 +73,7 @@ function addBooks(items) {
   // 先頭の本が「新しい順」で上に来るようにする
   const added = items.map((it, i) => makeBook({ ...it, author: knownAuthor(books, it.author), createdAt: now - i }, now));
   books.push(...added);
+  listAt = 0;
   save();
   linkBooks();
   navigator.storage?.persist?.().catch(() => {});
@@ -90,10 +98,10 @@ let libraryJobs = new Map();
 
 // 本データを使えないときは null を返す
 function askLibrary(job, value) {
-  if (library === false) return Promise.resolve(null);
   if (!library) {
     const stop = () => {
-      library = false;
+      library?.terminate();
+      library = null;
       for (const done of libraryJobs.values()) done(null);
       libraryJobs.clear();
     };
@@ -112,6 +120,7 @@ function askLibrary(job, value) {
   return new Promise((done) => {
     const id = crypto.getRandomValues(new Uint32Array(1))[0];
     libraryJobs.set(id, done);
+    setTimeout(() => libraryJobs.delete(id) && done(null), 30000);
     library.postMessage({ id, job, value });
   });
 }
@@ -142,7 +151,7 @@ async function linkBooks() {
 
 let toastTimer;
 function toast(text, undo) {
-  $("toast-text").textContent = text;
+  $("toast-text").textContent = saveFailed ? "保存できませんでした" : text;
   $("toast-undo").hidden = !undo;
   $("toast-undo").onclick = () => {
     $("toast").hidden = true;
@@ -174,7 +183,7 @@ function notices() {
     // iPhoneでは、ブラウザで登録した本がホーム画面のアプリに引き継がれない
     isPhone && !isInstalled && (installPrompt
       ? el("button", { type: "button", textContent: "ホーム画面に追加", onclick: () => installPrompt?.prompt() })
-      : line("ホーム画面に追加してから使ってください")),
+      : line(/Android/.test(navigator.userAgent) ? "ホーム画面に追加してから使ってください" : "共有ボタンの「ホーム画面に追加」をしてから使ってください。ここで登録した本は、ホーム画面のアプリに移りません")),
   ].filter(Boolean);
 }
 
@@ -197,7 +206,7 @@ function toggle(id, kind) {
   const value = !book[kind];
   updateBook(id, { [kind]: value });
   // 絞り込み中は、チェックした本が一覧から消えることがある
-  if ($("state").value !== "all") toast(book.title.slice(0, 14), () => updateBook(id, { [kind]: !value }));
+  if ($("state").value !== "all") toast(`${kind === "read" ? "読了" : "購入済"}${value ? "" : "を外す"}：${book.title.slice(0, 12)}`, () => updateBook(id, { [kind]: !value }));
 }
 
 function bookRow(book, underAuthor = false) {
@@ -234,6 +243,7 @@ function render() {
     query: $("query").value, state: $("state").value, sort: $("sort").value, genre: $("genre").value, author: $("author").value,
   });
   $("notices").replaceChildren(...notices());
+  $("state").classList.toggle("on", $("state").value !== "all");
   // 操作していたボタンのフォーカスを、描き直した後も保つ
   const focused = document.activeElement?.closest?.(".check")?.getAttribute("aria-label");
   const byAuthor = $("sort").value === "author";
@@ -251,7 +261,12 @@ for (const id of ["query", "state", "sort", "genre", "author"]) $(id).addEventLi
 
 // ---- 画面の切り替え ----
 
+// 一覧の見ていた位置。戻ったときに同じ所を出し、本を足したら先頭に戻す
+let listAt = 0;
+
 function show(view) {
+  const from = document.querySelector("nav [aria-current]")?.dataset.view;
+  if (from === "list" && view !== "list") listAt = scrollY;
   for (const b of document.querySelectorAll("nav button")) {
     const on = b.dataset.view === view;
     $(`v-${b.dataset.view}`).hidden = !on;
@@ -260,7 +275,7 @@ function show(view) {
   }
   // 本データの読み込みを先に始めておく
   if (view === "add") askLibrary("link", []);
-  scrollTo(0, 0);
+  scrollTo(0, view === "list" && from !== "list" ? listAt : 0);
 }
 for (const b of document.querySelectorAll("nav button")) b.onclick = () => show(b.dataset.view);
 
@@ -343,6 +358,7 @@ $("e-delete").onclick = () => {
 
 // ---- 国立国会図書館サーチ ----
 
+const isBusy = (res) => res.status === 429 || res.status >= 500;
 async function askNdl(plan, signal) {
   let res;
   let failed = 0;
@@ -351,13 +367,13 @@ async function askNdl(plan, signal) {
   for (const wait of [3000, 5000, 8000, 12000, 0]) {
     try {
       res = await fetch(searchUrl(plan, 200 - failed), { signal, referrerPolicy: "no-referrer" });
-      if (res.status !== 429 || !wait) break;
+      if (!isBusy(res) || !wait) break;
     } catch (err) {
       if (signal.aborted || navigator.onLine === false || ++failed > 2) throw err;
       await sleep(1000);
       continue;
     }
-    await sleep(wait);
+    await sleep(wait, signal);
   }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const xml = new DOMParser().parseFromString(await res.text(), "text/xml");
@@ -448,6 +464,7 @@ $("s-new").onclick = async () => {
   const want = wanted();
   const search = findSearch(searches, want);
   if (!search) return;
+  clearTimeout(suggestTimer);
   const control = new AbortController();
   suggest = control;
   const timer = setTimeout(() => control.abort(), 90000);
@@ -506,7 +523,8 @@ async function runSuggest() {
   const all = [...fresh, ...(kept?.items ?? []).filter((it) => !findSame(fresh, it))];
   $("s-list").replaceChildren(...all.map(suggestRow));
   // 本データで足りるときは、国立国会図書館サーチに尋ねない
-  const isSame = kept?.best === 4 && kept.items.some((it) => [it.title, it.yomi].some((n) => loose(n) === loose(want.title)));
+  const isSame = kept?.best === 4 && kept.items.some((it) => [it.title, it.yomi].some((n) => loose(n) === loose(want.title))
+    && (!want.author || [it.author, it.authorYomi].some((n) => sound(n).includes(sound(want.author)))));
   if (want.genre || (want.title ? isSame : kept?.best >= 2) || Math.max([...want.title].length, [...want.author].length) < 2) {
     clearTimeout(timer);
     suggest = null;
@@ -554,7 +572,10 @@ function suggestRow(item) {
     button.setAttribute("aria-label", `${have ? "登録済み" : "登録"}：${item.title}`);
   };
   const add = () => {
-    if (findSame(books, item)) return;
+    if (findSame(books, item)) {
+      toast("登録済みです");
+      return;
+    }
     const undo = addBooks([{ ...item, looked: true }]);
     draw();
     toast("登録しました", () => {
@@ -608,7 +629,7 @@ const isFilled = (row) => Boolean(row.title.trim() || row.author.trim());
 
 function saveDraft() {
   try {
-    const kept = rows.filter(isFilled).map(({ title, author, memo, as }) => ({ title, author, memo, as }));
+    const kept = rows.filter(isFilled).map(({ title, author, memo, as, auto }) => ({ title, author, memo, as, auto }));
     if (kept.length) localStorage.setItem(DRAFT, JSON.stringify(kept));
     else localStorage.removeItem(DRAFT);
   } catch { /* 書きかけは残らなくても、登録はできる */ }
@@ -659,9 +680,9 @@ function drawBulk() {
   saveDraft();
 }
 
-function addRow({ title = "", author = "", memo = "", as = "wanted" }) {
+function addRow({ title = "", author = "", memo = "", as = "wanted", auto = false }) {
   // fill：著者を自動で入れてよいか。auto：著者を自動で入れたか。extra：見つけた本のジャンルと読み
-  const row = { title, author, memo, as, settled: false, fill: !author, auto: false, extra: null, state: "", looking: "", control: null, turn: 0 };
+  const row = { title, author, memo, as, settled: false, fill: !author, auto, extra: null, state: "", looking: "", control: null, turn: 0 };
   const input = (key, label) => el("input", {
     type: "text", value: row[key], placeholder: label, autocomplete: "off", enterKeyHint: "next", ariaLabel: label,
     oninput: (e) => {
@@ -689,9 +710,15 @@ function addRow({ title = "", author = "", memo = "", as = "wanted" }) {
   };
   const remove = el("button", { className: "star", type: "button", textContent: "×", ariaLabel: "この行を消す", onclick: () => {
     nextTurn(row);
-    rows = rows.filter((r) => r !== row);
+    const i = rows.indexOf(row);
+    rows.splice(i, 1);
     view.li.remove();
     drawBulk();
+    toast("消しました", () => {
+      rows.splice(i, 0, row);
+      $("b-list").insertBefore(view.li, rows[i + 1]?.view.li ?? null);
+      drawBulk();
+    });
   } });
   view.remove = remove;
   view.li = el("li", { className: "entry" }, el("div", {}, view.title, remove), el("div", {}, view.author, view.as), view.note, view.hints);
@@ -764,7 +791,7 @@ async function settleRows(list) {
   const isLooking = (r) => r.fill && r.looking === r.title.trim();
   if (!asked.length) return;
   const turns = asked.map((r) => (isLooking(r) ? r.turn : nextTurn(r)));
-  const found = await askLibrary("settle", { items: asked.map((r) => ({ title: r.title.trim(), author: r.author.trim(), fill: r.fill })), own: ownAuthors(asked.length === 1 ? asked[0] : null) });
+  const found = await askLibrary("settle", { items: asked.map((r) => ({ title: r.title.trim(), author: r.author.trim(), fill: r.fill, auto: r.auto })), own: ownAuthors(asked.length === 1 ? asked[0] : null) });
   asked.forEach((row, i) => {
     if (row.turn !== turns[i]) return;
     // 入力の途中で始めた検索は、本データから何も分からなければそのまま続ける
@@ -777,7 +804,7 @@ async function settleRows(list) {
     if (!found) return;
     row.looking = "";
     const hints = [...found[i].maybe.filter((author) => author !== row.author).map((author) => ({ author })), ...(found[i].cuts ?? [])];
-    if (hints.length || row.author) drawHints(row, hints);
+    if (hints.length || row.author && !auto) drawHints(row, hints);
   });
   drawBulk();
 }
@@ -829,6 +856,7 @@ function lookUpRow(row, cuts = []) {
       // 続けて尋ねるときは、間を空ける
       await sleep(1000);
     }
+    if (row.turn !== turn) return;
     const { items } = arrange(all, { title });
     if (items.length) drawHints(row, items.slice(0, 4));
     say(items.length || row.view.hints.childElementCount ? "同じ題名は見つかりません" : "見つかりません");
@@ -874,28 +902,43 @@ $("b-clear").onclick = () => {
   });
 };
 $("b-as").onchange = () => {
+  const before = rows.map((row) => [row, row.as]);
+  const isMixed = new Set(rows.filter(isFilled).map((r) => r.as)).size > 1;
   for (const row of rows) row.as = $("b-as").value;
   drawBulk();
+  // 1冊ずつ選んだ状態を消したときは、戻せるようにする
+  if (isMixed) toast("すべて変えました", () => {
+    for (const [row, as] of before) row.as = as;
+    drawBulk();
+  });
 };
 $("bulk").onsubmit = async (e) => {
   e.preventDefault();
-  $("b-next").disabled = true;
-  await settleRows(rows.filter((r) => !r.settled));
+  // 読み解く間に直した行が、そのまま登録されないようにする
+  $("bulk").inert = true;
+  await settleRows(rows.filter((r) => !r.settled)).finally(() => { $("bulk").inert = false; });
   drawBulk();
   const items = rows.filter((r) => !r.skip).map((r) => ({ ...r.extra, title: r.title.trim(), author: r.author.trim(), memo: r.memo, bought: r.as !== "wanted", read: r.as === "read" }));
   if (!items.length) return;
+  const undo = addBooks(items);
+  // 保存できなかったときは、入れた行を残す
+  if (saveFailed) {
+    undo();
+    toast("");
+    return;
+  }
   setRows([]);
   $("b-as").value = "wanted";
   drawBulk();
   showBulk(false);
   show("list");
-  toast(`${items.length}冊を登録しました`, addBooks(items));
+  toast(`${items.length}冊を登録しました`, undo);
 };
 
 try {
   const kept = JSON.parse(localStorage.getItem(DRAFT));
   const text = (v) => (typeof v === "string" ? v : "");
-  if (Array.isArray(kept)) setRows(kept.filter(Boolean).map((r) => ({ title: text(r.title), author: text(r.author), memo: text(r.memo), as: AS.some(([v]) => v === r.as) ? r.as : "wanted" })));
+  if (Array.isArray(kept)) setRows(kept.filter(Boolean).map((r) => ({ title: text(r.title), author: text(r.author), memo: text(r.memo), as: AS.some(([v]) => v === r.as) ? r.as : "wanted", auto: r.auto === true })));
 } catch { /* 読めないときは空から始める */ }
 
 // ---- 読み ----
@@ -913,12 +956,13 @@ async function lookUpReadings() {
       const items = await askNdl({ title: withoutVolume(book.title), author: book.author }, control.signal);
       const same = items.filter((it) => it.yomi && normalize(it.title.split(" : ")[0]) === normalize(book.title));
       const [only, other] = sameBooks(items, book.title);
-      const hit = same.find((it) => normalize(it.author) === normalize(book.author)) ?? same[0];
+      // 著者の読みとジャンルは、著者が同じか、著者を入れていない本で同じ題名の著者が1人だけのときに使う
+      const hit = same.find((it) => sound(it.author) === sound(book.author)) ?? (!book.author && only && !other ? same[0] : undefined);
       const now = books.find((b) => b.id === book.id);
       const [genres] = (hit && !now?.genres && await askLibrary("guess", [{ ...hit, author: hit.author || book.author }])) || [];
       if (now?.title !== book.title || now.author !== book.author) continue;
       if (genres?.length) now.genres = genres;
-      Object.assign(now, { looked: true, yomi: hit?.yomi ?? "", authorYomi: hit?.authorYomi || now.authorYomi });
+      Object.assign(now, { looked: true, yomi: (hit ?? same[0])?.yomi || now.yomi, authorYomi: hit?.authorYomi || now.authorYomi });
       // 著者を入れずに登録した本は、同じ題名の本の著者が1人だけなら入れる
       if (!now.author && only && !other) Object.assign(now, { author: only.author, authorYomi: only.authorYomi });
       save();
@@ -975,6 +1019,7 @@ for (const field of [$("query"), $("a-title")]) field.addEventListener("input", 
   render();
   $("k-text").value = $("k-msg").textContent = "";
   $("k-all").checked = false;
+  $("k-broken").hidden = !brokenKeys().length;
   $("backup").showModal();
   document.activeElement?.blur();
 });
@@ -1004,6 +1049,16 @@ $("k-file").onchange = async () => {
   if (file) $("k-text").value = await file.text();
   $("k-file").value = "";
 };
+$("k-show").onclick = () => {
+  $("k-text").value = localStorage.getItem(brokenKeys().sort().at(-1));
+  $("k-text").select();
+};
+$("k-forget").onclick = () => {
+  if (!confirm("読み取れなかった記録を消しますか？")) return;
+  for (const key of brokenKeys()) localStorage.removeItem(key);
+  $("k-broken").hidden = true;
+  render();
+};
 $("k-close").onclick = () => $("backup").close();
 $("k-form").onsubmit = (e) => {
   e.preventDefault();
@@ -1012,6 +1067,10 @@ $("k-form").onsubmit = (e) => {
     $("k-msg").textContent = "読み取れませんでした";
     return;
   }
+  const lost = data.lost ? `（読み取れない${data.lost}冊は入りません）` : "";
+  if (books.length && !confirm(`今の${books.length}冊を、${data.books.length}冊に入れ替えますか？${lost}`)) return;
+  // 入れ替えると決めたので、読めなかった記録は残さなくてよい
+  unread = null;
   const before = { books, searches, color: document.documentElement.dataset.bg };
   const put = (state) => {
     books = state.books;
@@ -1032,8 +1091,12 @@ $("k-form").onsubmit = (e) => {
 // ---- 全体 ----
 
 addEventListener("storage", (e) => {
-  if (e.key !== KEY) return;
+  // 保存できていない本があるときは、読み直すと失われる
+  if (e.key !== KEY || saveFailed) return;
   books = load();
+  // 開いたままの古い内容で上書きしないよう、編集を閉じる
+  editing = null;
+  $("edit").close();
   render();
 });
 
@@ -1043,4 +1106,20 @@ drawSearches();
 linkBooks();
 lookUpReadings();
 
-if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+// 前に戻ったときに新しい版を確かめる。新しい版に切り替わったら、入力や操作の途中でないときに読み直す
+if ("serviceWorker" in navigator && isSecureContext) {
+  const worker = navigator.serviceWorker;
+  const hadOld = Boolean(worker.controller);
+  let isOld = false;
+  const isInUse = () => saveFailed || suggest || waiting || !$("toast").hidden || document.querySelector("dialog[open]") || !$("bulk").hidden
+    || [$("query"), $("a-title"), $("a-author"), $("a-genre")].some((field) => field.value) || !document.hidden && scrollY > 0;
+  const refresh = () => isOld && !isInUse() && location.reload();
+  worker.register("sw.js").then((reg) => document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) reg.update().catch(() => {});
+    refresh();
+  })).catch(() => {});
+  worker.addEventListener("controllerchange", () => {
+    isOld = hadOld;
+    refresh();
+  });
+}

@@ -140,6 +140,20 @@ test("知らない著者の行には、分け方の候補を出す", () => {
   assert.deepEqual(cuts("知らない本"), []);
 });
 
+test("似ているだけの本から、著者を自動で入れない", () => {
+  const small = parseLibrary(`${GENRES.join(",")}\n#甲\t\t0\nヘル\t\t10000\t9\n閨鬼\tケイキ\t10000\t9\n2\t\t10000\t9\n空の\t\t10000\t9\n秘密\tヒミツ\t10000\t9\nレイン\t\t10000\t9\n#乙\t\t0\nレーン\t\t10000\t1\n告白\t\t10000\t1\n#丙\t\t0\n告白\t\t10000\t5\n`);
+  const author = (title) => settle(small, { title }).author;
+  for (const title of ["プロジェクト ヘイル メアリー", "ケーキ", "秘密 2024", "空の上"]) assert.equal(author(title), "", title);
+  assert.equal(author("レーン"), "乙");
+  assert.equal(author("ひみつ"), "甲");
+  assert.equal(author("秘密 上"), "甲");
+  for (const title of ["2001", "空の上"]) assert.ok(!searchLibrary(small, { title }).items.some((it) => / /.test(it.title)), title);
+  assert.equal(searchLibrary(small, { title: "秘密2" }).items[0].title, "秘密 2");
+  // 自動で入れた著者のときは、同じ題名のほかの著者も候補に残す
+  assert.deepEqual(settle(small, { title: "告白", author: "丙", auto: true }).maybe, ["乙"]);
+  assert.deepEqual(settle(small, { title: "告白", author: "丙" }).maybe, []);
+});
+
 test("著者の表記揺れをそろえ、決められないときは候補を出す", () => {
   const auto = settle(lib, { title: "告白", author: "" });
   assert.deepEqual([auto.author, auto.maybe, auto.genres], ["湊かなえ", ["別の人"], ["ミステリー", "日本の小説"]]);

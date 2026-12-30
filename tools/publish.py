@@ -18,6 +18,8 @@ def git(*args, cwd=ROOT, **kw):
 
 if git("status", "--porcelain", capture_output=True).stdout.strip():
     sys.exit("コミットしていない変更がある")
+if len(set(git("rev-parse", "HEAD", "main", capture_output=True, text=True).stdout.split())) != 1:
+    sys.exit("main を開いていない")
 if subprocess.run([sys.executable, str(ROOT / "tools" / "stamp.py"), "--check"]).returncode:
     sys.exit(1)
 

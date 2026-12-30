@@ -148,6 +148,8 @@ test("尋ねる条件は多くても4つ", () => {
   const it = (title, yomi, ndc, y = "2010") => ({ title, yomi, ndc, year: y, author: "甲" });
   const found = c.arrange([it("鬼の面", "オニノメン", "913.6"), it("オムニチャネル戦略", "", "673"), it("オムニセクシュアル : 傑作選", "", "", year)], { title: "オムニ" });
   assert.deepEqual(found.items.map((b) => b.title), ["オムニセクシュアル : 傑作選", "オムニチャネル戦略"]);
+  assert.equal(c.arrange([it("告白", "", "913.6")], { title: "告白" }).enough, true);
+  assert.equal(c.arrange([it("告白", "", "913.6")], { title: "告白", author: "別の人" }).enough, false);
   assert.equal(c.arrange([it("鬼の面", "オニノメン", "913.6")], { title: "オムニ" }).items.length, 1);
   const p = new URL(c.searchUrl({ title: "火車&x=1" })).searchParams;
   assert.equal(p.get("title"), "火車&x=1");

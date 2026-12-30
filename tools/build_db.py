@@ -155,6 +155,8 @@ def main():
                 rows.append((w["n"], total, key, shown, kana, default, w, tags))
     rows.sort(key=lambda r: (-r[0], -r[1]))
     found = len(rows)
+    if found > LIMIT:
+        print(f"上限の{LIMIT}冊を超えたので、版の少ない{found - LIMIT}冊を除く")
     rows = rows[:LIMIT]
 
     groups = {}

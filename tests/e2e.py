@@ -28,6 +28,7 @@ EMPTY = "<rss><channel></channel></rss>"
 
 
 stale = set()
+newer = []
 DATA = (ROOT / "tests" / "books.txt").read_bytes()
 DATA_LINE = f'const DATA = "{hashlib.sha256(DATA).hexdigest()[:16]}";'
 
@@ -42,6 +43,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(b"// old")
         elif self.path in ("/data/books.txt", "/sw.js"):
             sw = re.sub('const DATA = ".*";', DATA_LINE, (ROOT / "docs" / "sw.js").read_text(encoding="utf-8")).encode()
+            sw += "".join(newer).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/plain" if "books" in self.path else "text/javascript")
             self.end_headers()
@@ -66,7 +68,8 @@ def main():
         page = ctx.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-        asked = []
+        asked, said = [], []
+        page.on("dialog", lambda d: (said.append(d.message), d.accept()))
 
         def ndl(route):
             q = parse_qs(urlsplit(route.request.url).query)
@@ -235,6 +238,10 @@ def main():
         page.locator("#to-bulk").click()
         expect(entry).to_have_count(4)
         expect(first_title).to_have_value("白夜行")
+        entry.nth(1).get_by_label("この行を消す").click()
+        expect(entry).to_have_count(3)
+        page.locator("#toast-undo").click()
+        expect(entry.nth(1).get_by_label("タイトル")).to_have_value("名もない本")
         page.locator("#b-clear").click()
         expect(entry).to_have_count(1)
         page.locator("#toast-undo").click()
@@ -402,9 +409,10 @@ def main():
         page.locator("#k-restore").click()
         expect(page.locator("#k-msg")).to_have_text("読み取れませんでした")
         assert saved() == before
-        page.locator("#k-text").fill('{"books":[{"title":"一冊だけ"}],"color":"blue"}')
+        page.locator("#k-text").fill('{"books":[{"title":"一冊だけ"},{"author":"題名なし"}],"color":"blue"}')
         page.locator("#k-restore").click()
         assert titles() == ["一冊だけ"]
+        assert said[-1] == f"今の{len(before)}冊を、1冊に入れ替えますか？（読み取れない1冊は入りません）", said
         assert page.evaluate("localStorage['reading-list.bg']") == "blue"
         page.locator("#toast-undo").click()
         assert saved() == before
@@ -438,6 +446,23 @@ def main():
         assert blank.evaluate(install) == "activated"
         other.close()
 
+        # 前に戻ったときに新しい版を取り込む。入力の途中では読み直さず、空になってから読み直す
+        page.evaluate("navigator.serviceWorker.ready.then(() => 0)")
+        page.reload()
+        page.evaluate("window.old = true")
+        page.locator("#query").fill("三体")
+        newer.append("\n// 新しい版")
+        back = "document.dispatchEvent(new Event('visibilitychange'))"
+        page.evaluate("""() => new Promise((ok) => {
+            navigator.serviceWorker.addEventListener('controllerchange', ok);
+            document.dispatchEvent(new Event('visibilitychange'));
+        })""")
+        assert page.evaluate("window.old") is True
+        page.locator("#query").fill("")
+        with page.expect_navigation():
+            page.evaluate(back)
+        assert page.evaluate("window.old ?? null") is None
+
         # サーバーを止めても開けて、記録が残っている
         page.evaluate("navigator.serviceWorker.ready.then(() => 0)")
         page.reload()
@@ -450,6 +475,21 @@ def main():
         expect(page.locator("#s-list li")).to_contain_text("東野圭吾")
         tab("一覧")
 
+        # 保存できないときは、どの画面でも知らせ、まとめて登録の行を残す
+        page.evaluate("() => { window.put = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('full'); }; }")
+        tab("登録")
+        page.locator("#a-title").fill("")
+        page.locator("#to-bulk").click()
+        entry.nth(0).get_by_label("タイトル").fill("保存できない本")
+        page.locator("#b-next").click()
+        expect(page.locator("#toast")).to_contain_text("保存できませんでした")
+        expect(page.locator("#notices")).to_contain_text("保存できませんでした")
+        expect(first_title).to_have_value("保存できない本")
+        page.evaluate("() => { Storage.prototype.setItem = window.put; }")
+        page.locator("#b-next").click()
+        expect(page.locator("#toast")).to_contain_text("1冊を登録しました")
+        page.locator("#toast-undo").click()
+
         # 読めない記録は残し、画面で知らせる
         page.evaluate("localStorage['reading-list'] = '{broken'")
         page.reload()
@@ -457,6 +497,12 @@ def main():
         assert page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('reading-list.broken-')).length") == 1
         expect(page.get_by_text("前の記録を読み取れませんでした")).to_be_visible()
         assert page.evaluate("Object.entries(localStorage).some(([k, v]) => k.startsWith('reading-list.broken-') && v === '{broken')")
+
+        page.locator("#query").fill("@backup")
+        page.locator("#k-show").click()
+        expect(page.locator("#k-text")).to_have_value("{broken")
+        page.locator("#k-forget").click()
+        expect(page.locator("#notices")).not_to_contain_text("読み取れませんでした")
 
         browser.close()
     assert not errors, errors

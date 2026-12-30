@@ -1,6 +1,6 @@
 // 同梱の本データを読み、探す。形式は tools/build_db.py を参照
 
-import { dropFar, GENRES, PART, distance, formOf, sound, titleParts, withoutVolume } from "./core.js";
+import { dropFar, GENRES, PART, distance, formOf, loose, normalize, sound, titleParts, withoutVolume } from "./core.js";
 
 const NEAR = 0.6;
 
@@ -57,7 +57,9 @@ export function searchLibrary(lib, { title = "", author = "", genre = "" }, limi
   const t = sound(title);
   const a = sound(author);
   // 本データは巻を分けていないので、「題名 2」は「題名」に当て、巻を付けて返す
-  const [, name = "", volume = ""] = title.normalize("NFKC").trim().match(/^(.*?)\s*([上中下]|\d{1,3})巻?$/) ?? [];
+  // 「空の上」や「2001」を巻と取り違えないよう、間を空けた字か、「巻」の付いた字か、かな・漢字に続く2桁までの数字に限る
+  const [, name = "", ...marks] = title.normalize("NFKC").trim().match(/^(.*?)(?:\s+([上中下]|\d{1,3})巻?|([上中下]|\d{1,3})巻|(?<=[ぁ-んァ-ヶー一-龠])(\d{1,2}))$/) ?? [];
+  const volume = marks.find(Boolean) ?? "";
   const base = sound(name);
   const parts = titleParts(title).map(sound);
   const bit = genre ? 1 << lib.order.indexOf(genre) : 0;
@@ -155,28 +157,37 @@ function splits(line) {
 // 人の名前らしくない言葉。題名の一部を著者と取り違えないために使う
 const PHRASE = /\d|の[\u4e00-\u9fffァ-ヶ]/;
 
-// 題名か読みが同じ本を、登録した本の著者、小説、版の多い順に返す。副題まで入れた題名は、題名の部分が1人の著者の本に決まるときだけ返す
+// 題名か読みが同じ本を、書き方の近さ、登録した本の著者、小説、版の多い順に返す。読みは「ケーキ」と「ケイキ」を区別する
+// 副題まで入れた題名は、初めの部分が1人の著者の本に決まるときだけ返す
 function sameTitle(lib, title, own) {
   const mine = new Set(own.map(sound));
   const worth = (w) => 2 * mine.has(w.author.keys[0]) + names(lib.order, w.bits).some((g) => g.endsWith("小説"));
   const word = sound(withoutVolume(title));
   if (!word) return [];
-  const order = (list) => list.filter((w) => w.author.name).sort((a, b) => (b.keys[0] === word) - (a.keys[0] === word) || worth(b) - worth(a) || b.count - a.count);
-  const same = order(lib.works.filter((w) => w.keys.includes(word)));
+  const plain = withoutVolume(title);
+  const like = (w) => [normalize, loose, sound].findIndex((even) => even(w.title) === even(plain)) + 1 || 4;
+  const order = (list) => list.filter((w) => w.author.name).sort((a, b) => like(a) - like(b) || worth(b) - worth(a) || b.count - a.count);
+  const near = loose(plain);
+  const same = order(lib.works.filter((w) => w.keys[0] === word || w.keys[1] === word && loose(w.yomi) === near));
   if (same.length) return same;
-  const parts = titleParts(title).map(sound);
-  const part = order(lib.works.filter((w) => parts.includes(w.keys[0])));
+  const [head] = title.normalize("NFKC").trim().split(/[\s:~〜]+/);
+  const first = sound(head);
+  const part = titleParts(title).includes(head) ? order(lib.works.filter((w) => w.keys[0] === first)) : [];
   return new Set(part.map((w) => w.author)).size === 1 ? part.slice(0, 1) : [];
 }
 
 // 題名と著者の順番や区切り方が違っていても、本データと登録した本の著者から正しく分ける。maybe は著者の候補、cuts は分け方の候補
 // 題名だけのときは、いちばん当てはまりそうな本の著者を入れる。fill が false なら入れない
-export function settle(lib, { title, author = "" }, own = [], fill = true) {
+// auto は、著者が自動で入れたものか。そのときは、同じ題名のほかの著者も候補に返す
+export function settle(lib, { title, author = "", auto = false }, own = [], fill = true) {
   const pairs = author ? [[title, author], [author, title]] : splits(title);
   const link = (t, a) => linkBook(lib, { title: t, author: a });
   for (const [t, a] of pairs) {
     const hit = link(t, a);
-    if (hit) return { title: t, author: sameAuthor(lib, hit.author, own) ?? hit.author, genres: hit.genres, maybe: [] };
+    if (!hit) continue;
+    const name = sameAuthor(lib, hit.author, own) ?? hit.author;
+    const others = auto ? sameTitle(lib, t, own).map((w) => w.author.name).filter((n) => sound(n) !== sound(name)) : [];
+    return { title: t, author: name, genres: hit.genres, maybe: [...new Set(others)].slice(0, 3) };
   }
   if (!author) {
     const [best, ...others] = fill ? sameTitle(lib, title, own) : [];
@@ -214,7 +225,7 @@ export function guessGenres(lib, { title, author, ndc = "", series = "" }) {
   if (hit) return hit.genres;
   const form = formOf(ndc);
   const story = !form || form.endsWith("小説");
-  const known = [...((story && author && lib.authors.find((x) => x.keys.includes(sound(author)))?.genres) || [])];
+  const known = [...((story && author && (lib.authors.find((x) => x.keys[0] === sound(author)) ?? lib.authors.find((x) => x.keys.includes(sound(author))))?.genres) || [])];
   if (story) known.push(...SERIES.filter(([, words]) => words.test(series)).map(([g]) => g));
   return GENRES.filter((g) => g === form || (g === "料理" && form === "お菓子・パン") || known.includes(g));
 }

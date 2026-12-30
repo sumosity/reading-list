@@ -17,6 +17,8 @@
 </head>
 <body>
 
+<div id="notices"></div>
+
 <main id="v-list">
   <div class="top">
     <div class="find">
@@ -40,7 +42,6 @@
       <span class="col">購入済</span><span class="col">読了</span>
     </div>
   </div>
-  <div id="notices"></div>
   <ul id="list"></ul>
   <p id="maybe-h" class="cap" hidden>もしかして</p>
   <ul id="maybe"></ul>
@@ -129,6 +130,10 @@
       <label class="link">ファイルを開く<input id="k-file" type="file" hidden></label>
     </div>
     <label class="link plain"><input id="k-all" type="checkbox">検索の履歴と背景色も含める</label>
+    <div id="k-broken" class="row" hidden>
+      <button id="k-show" class="link" type="button">読めない記録を出す</button>
+      <button id="k-forget" class="link" type="button">消す</button>
+    </div>
     <p id="k-msg" class="cap" role="status"></p>
     <div class="row">
       <button id="k-close" class="link" type="button">閉じる</button>

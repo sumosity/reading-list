@@ -1,17 +1,17 @@
 // VERSIONとFILESは tools/stamp.py が配信ファイルの中身から計算して書き込む
-const VERSION = "543803e820ba";
+const VERSION = "1a87f0d19537";
 const DATA = "3530beeda0129710";
 const FILES = {
-  "app.js": "6482a14291fd2777",
-  "core.js": "ad45573db83cd4e1",
+  "app.js": "bc43bb4f69b891fa",
+  "core.js": "5777ecd9e569faad",
   "icons/apple-touch-icon.png": "0dd3621bfd1755ce",
   "icons/icon-192.png": "c55a69e558b6ea21",
   "icons/icon-512.png": "9d3f0c22d0002005",
-  "./": "9f854807fc7755dd",
-  "library.js": "d7bb84a49d1f508b",
+  "./": "9a34d0361f1a2a25",
+  "library.js": "0140642cc24c1e2a",
   "manifest.webmanifest": "c689c9389e221066",
-  "style.css": "bec3fffd9e06c6e8",
-  "worker.js": "06bbb7e2080d9cbf"
+  "style.css": "3985fa3b9b01c76f",
+  "worker.js": "b5c114ceaef1a723"
 };
 
 const CACHE = `reading-list-${VERSION}`;
@@ -60,7 +60,8 @@ self.addEventListener("fetch", (e) => {
         await cache.put(DATA_PATH, res.clone()).catch(() => {});
         return res;
       } catch {
-        return fetch(e.request);
+        // 中身の合わない本データは使わない。次に使うときに取り直す
+        return Response.error();
       }
     })());
     return;

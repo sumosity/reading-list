@@ -40,13 +40,14 @@ select option { background: var(--bg); color: var(--ink); font-weight: 400; }
 label select { display: block; width: 100%; height: 2.75rem; margin-top: .15rem; padding: 0 .5rem; font-size: 1.0625rem; color: var(--ink); border: 1px solid var(--line); border-radius: .5rem; }
 .head { display: flex; align-items: center; }
 .head select { height: 2.6rem; padding: 0; margin-right: .6rem; font-size: 1rem; color: var(--sub); }
+.head select.on { color: var(--ink); font-weight: 700; }
 .col { width: 2.9rem; flex: none; text-align: center; font-size: .75rem; color: var(--sub); }
 .col:first-of-type { margin-left: auto; }
 
 li { display: flex; align-items: center; border-bottom: 1px solid var(--line); min-height: 2.75rem; }
 .sec { min-height: 0; padding: .8rem 0 .2rem; font-size: .85rem; font-weight: 700; color: var(--sub); }
 .name { flex: 1; min-height: 2.75rem; padding: .45rem .5rem .45rem 0; text-align: start; }
-.name span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.name span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 small { margin-left: .5rem; font-size: .8rem; color: var(--sub); }
 .check { width: 2.9rem; height: 2.75rem; flex: none; padding: 0; display: grid; place-items: center; }
 .check::before {
@@ -104,6 +105,9 @@ nav [aria-current] { color: var(--ink); font-weight: 700; }
 svg { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 nav [aria-current] svg { stroke-width: 2.4; }
 
+#notices { max-width: 40rem; margin: 0 auto; padding: 0 1rem; }
+#notices:not(:empty) { padding-top: env(safe-area-inset-top); }
+#h-list:not(:empty)::before { content: "履歴"; display: block; padding-top: .9rem; font-size: .85rem; color: var(--sub); }
 #notices > * { display: block; width: 100%; padding: .7rem 0; font-size: .85rem; color: var(--sub); text-align: start; border-bottom: 1px solid var(--line); }
 #toast {
   position: fixed; inset: auto 1rem calc(var(--nav) + .6rem); z-index: 3; max-width: 30rem; margin: 0 auto; min-height: 2.75rem;

@@ -113,7 +113,8 @@ export function readBackup(text) {
   try {
     const data = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
     const books = data.books.filter((b) => b && typeof b === "object").map((b) => makeBook({ ...b, id: "" })).filter((b) => b.title);
-    return books.length ? { books, searches: Array.isArray(data.searches) ? readSearches(data.searches) : null, color: data.color } : null;
+    // lost は題名がなく、読めなかった本の数
+    return books.length ? { books, lost: data.books.length - books.length, searches: Array.isArray(data.searches) ? readSearches(data.searches) : null, color: data.color } : null;
   } catch {
     return null;
   }
@@ -280,7 +281,7 @@ export function pickAuthor(creator, said = "") {
 
 // 「題名 上」→「題名」
 export function withoutVolume(title) {
-  return title.replace(/\s+(?:[上中下]巻?|第?\d+巻?|前編|後編)$/, "");
+  return title.replace(/\s+(?:[上中下]巻?|第?\d{1,3}巻?|前編|後編)$/, "");
 }
 
 // ---- 検索の履歴 ----
@@ -390,9 +391,9 @@ export function dropFar(rows) {
   return rows.some((r) => r.main >= 3) ? rows.filter((r) => r.main >= PART) : rows;
 }
 
-// 小説・料理の本、分類番号がまだ付いていない新しい本、ほかの分野の本の順に出す
+// 文学と料理の本、分類番号がまだ付いていない新しい本、ほかの分野の本の順に出す
 function worth(it) {
-  if (it.count || /^(9|596)/.test(it.ndc ?? "")) return 3;
+  if (it.count || formOf(it.ndc ?? "")) return 3;
   if (it.ndc) return 1;
   return Number(it.year) >= new Date().getFullYear() - 1 ? 2 : 0;
 }
@@ -429,6 +430,7 @@ export function arrange(items, { title = "", author = "" }) {
     items: near.map((r) => r.it),
     rest: rows.map((r) => r.it),
     found: best >= 2,
-    enough: best === 4 || near.length >= PLENTY || (latin && rows.length > 0),
+    // 著者も入れたときは、著者も合う本が見つかるまで探す
+    enough: near.some((r) => r.main === 4 && (!title || !author || r.sub >= 2)) || near.length >= PLENTY || (latin && rows.length > 0),
   };
 }

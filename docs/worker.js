@@ -1,10 +1,17 @@
 import { findAuthors, guessGenres, linkAuthor, linkBook, parseLibrary, searchLibrary, settle } from "./library.js";
 
-const ready = fetch("data/books.txt").then(async (res) => {
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return parseLibrary(await res.text());
-});
-ready.catch(() => {});
+// 取り込めなかったときは、次に使うときに取り直す
+let library = null;
+function ready() {
+  library ??= fetch("data/books.txt").then(async (res) => {
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return parseLibrary(await res.text());
+  }).catch((err) => {
+    library = null;
+    throw err;
+  });
+  return library;
+}
 
 const JOBS = {
   search: searchLibrary,
@@ -16,7 +23,7 @@ const JOBS = {
 
 onmessage = async ({ data: { id, job, value } }) => {
   try {
-    postMessage({ id, result: JOBS[job](await ready, value) });
+    postMessage({ id, result: JOBS[job](await ready(), value) });
   } catch {
     postMessage({ id, result: null });
   }
